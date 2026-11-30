@@ -40,7 +40,7 @@ test('搜索只显示知识点，旧版真题筛选链接也保持知识点结�
 
 test('提问式搜索能定位 Cache 组号算法', async ({ page }) => {
   const personalContent = fileURLToPath(new URL('../public/editor/content.json', import.meta.url))
-  await page.route('**/editor/content.json?*', (route) => route.fulfill({ path: personalContent }))
+  await page.route('**/editor/content.json*', (route) => route.fulfill({ path: personalContent }))
   await page.goto('/#/search?' + new URLSearchParams({ q: '求cache组号' }).toString())
   const results = page.locator('.result-item')
   await expect(results.first()).toHaveAttribute('href', /#kb-co-cache-mapping-4$/, { timeout: 15_000 })
@@ -64,7 +64,7 @@ test('同一页有多项补充时，标记搜索返回全部并圈出所选小�
       blocks: [{ id: `kb-tag-test-${i}`, type: 'paragraph', text: '测试正文' }],
     })
   }
-  await page.route('**/editor/content.json?*', route => route.fulfill({ json: data }))
+  await page.route('**/editor/content.json*', route => route.fulfill({ json: data }))
   await page.goto('/#/search?' + new URLSearchParams({ q: '我的补充', subject: 'cn' }))
   const results = page.locator('.result-item')
   await expect(results.filter({ hasText: /测试资料/ })).toHaveCount(9)

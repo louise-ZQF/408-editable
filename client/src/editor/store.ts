@@ -1,7 +1,8 @@
-import { reactive, ref } from 'vue'
+import { reactive, ref, watch } from 'vue'
 import type { Book, Chapter, Exam } from '@/types'
 import type { KnowledgeArticleData } from '@/content/knowledge-articles/types'
-import { initializeAutomaticSync, queueAutomaticSync } from './automaticSync'
+import { configureAutomaticSync, queueAutomaticSync, resumeAutomaticSync } from './automaticSync'
+import { contentSignature } from './workspaceMerge'
 
 export type TrashItem = { id: string; kind: string; title: string; parentId: string; index: number; data: any; time: number }
 export type Settings = {
@@ -37,8 +38,11 @@ export const errorMessage = ref('')
 export const undoCount = ref(0)
 export const diskAvailable = ref(false)
 export const unpublished = ref(false)
+export const workspaceRefresh = ref<'loading' | 'ready' | 'unavailable'>('loading')
 const history: string[] = []
 let db: IDBDatabase | undefined
+let storedWorkspaceTime: number | undefined
+let lastPublishedAt = 0
 let saving: Promise<void> = Promise.resolve()
 
 export function clone<T>(data: T): T { return JSON.parse(JSON.stringify(data)) }
@@ -124,66 +128,178 @@ function putIDB(data: WorkspaceData): Promise<void> {
   return new Promise((resolve, reject) => {
     const tx = db!.transaction('workspace', 'readwrite')
     tx.objectStore('workspace').put(data, 'current')
-    tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error)
+    tx.oncomplete = () => { storedWorkspaceTime = data.updatedAt; resolve() }
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
   })
 }
-export async function initializeWorkspace() {
-  let local: WorkspaceData | undefined
+
+function readIDB<T>(store: IDBObjectStore, key: string): Promise<T | undefined> {
+  return new Promise((resolve, reject) => {
+    const request = store.get(key)
+    request.onsuccess = () => resolve(request.result)
+    request.onerror = () => reject(request.error)
+  })
+}
+
+function cacheRefreshedWorkspace(data: WorkspaceData, publishedAt?: number): Promise<void> {
+  if (!db) return Promise.resolve()
+  const expectedTime = storedWorkspaceTime
+  return new Promise((resolve, reject) => {
+    const tx = db!.transaction('workspace', 'readwrite')
+    const store = tx.objectStore('workspace')
+    const request = store.get('current')
+    let written = false
+    request.onsuccess = () => {
+      const saved = request.result
+      // 后台刷新只更新本标签页读过或写过的副本，其他标签页的新保存优先。
+      if (expectedTime === undefined ? saved !== undefined : saved?.updatedAt !== expectedTime) return
+      store.put(data, 'current')
+      if (publishedAt !== undefined) store.put(publishedAt, 'lastPublishedAt')
+      written = true
+    }
+    tx.oncomplete = () => { if (written) storedWorkspaceTime = data.updatedAt; resolve() }
+    tx.onerror = () => reject(tx.error)
+    tx.onabort = () => reject(tx.error)
+  })
+}
+
+async function readPublishedWorkspace() {
+  try {
+    const response = await fetch(`${import.meta.env.BASE_URL}editor/content.json`, {
+      cache: 'no-cache',
+      priority: 'low',
+      signal: AbortSignal.timeout(20_000),
+    })
+    if (response.ok) return validateWorkspace(await response.json())
+  } catch { /* 继续使用当前可读的教材。 */ }
+}
+
+async function readDiskWorkspace() {
+  if (location.hostname !== 'localhost' && location.hostname !== '127.0.0.1') return
+  try {
+    const response = await fetch('/__editor/data', { signal: AbortSignal.timeout(3_000) })
+    if (!response.ok || !response.headers.get('Content-Type')?.includes('application/json')) return
+    const data = await response.json()
+    const valid = data ? validateWorkspace(data) : undefined
+    diskAvailable.value = true
+    return valid
+  } catch { /* 静态预览没有本机文件服务。 */ }
+}
+
+export async function initializeWorkspace(isInlineEditing: () => boolean) {
+  let cached: WorkspaceData | undefined
   let automaticBase: WorkspaceData | undefined
-  let lastPublishedAt = 0
   try {
     db = await new Promise<IDBDatabase>((resolve, reject) => {
-      const req = indexedDB.open('408-editable-v1', 1)
-      req.onupgradeneeded = () => req.result.createObjectStore('workspace')
-      req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error)
+      const request = indexedDB.open('408-editable-v1', 1)
+      request.onupgradeneeded = () => request.result.createObjectStore('workspace')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
     })
-    const stored = await new Promise<any>((resolve, reject) => {
-      const req = db!.transaction('workspace').objectStore('workspace').get('current')
-      req.onsuccess = () => resolve(req.result); req.onerror = () => reject(req.error)
-    })
-    if (stored) local = validateWorkspace(stored)
-    lastPublishedAt = await new Promise<number>(resolve => { const req = db!.transaction('workspace').objectStore('workspace').get('lastPublishedAt'); req.onsuccess = () => resolve(Number(req.result) || 0); req.onerror = () => resolve(0) })
-    automaticBase = await new Promise<WorkspaceData | undefined>(resolve => { const req = db!.transaction('workspace').objectStore('workspace').get('automaticSyncBase'); req.onsuccess = () => resolve(req.result); req.onerror = () => resolve(undefined) })
+    const store = db.transaction('workspace').objectStore('workspace')
+    const [stored, publishedAt, base] = await Promise.all([
+      readIDB<unknown>(store, 'current'),
+      readIDB<number>(store, 'lastPublishedAt'),
+      readIDB<WorkspaceData>(store, 'automaticSyncBase'),
+    ])
+    lastPublishedAt = Number(publishedAt) || 0
+    automaticBase = base
+    if (stored) {
+      cached = validateWorkspace(stored)
+      storedWorkspaceTime = cached.updatedAt
+    }
   } catch { errorMessage.value = '浏览器存储不可用，请及时导出备份。' }
-  let published: WorkspaceData | undefined
-  try {
-    const r = await fetch(`${import.meta.env.BASE_URL}editor/content.json?t=${Date.now()}`, {
-      cache: 'no-store',
-      signal: AbortSignal.timeout(10_000),
-    })
-    if (r.ok) published = validateWorkspace(await r.json())
-  } catch { /* 无发布数据时使用原教材。 */ }
-  if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
-    try {
-      const r = await fetch('/__editor/data', { signal: AbortSignal.timeout(3_000) })
-      if (r.headers.get('Content-Type')?.includes('application/json')) {
-        const data = await r.json(); diskAvailable.value = true
-        if (data && (!local || data.updatedAt > local.updatedAt)) local = validateWorkspace(data)
-      }
-    } catch { /* 静态预览没有文件服务。 */ }
+
+  const { computerNetworkBook } = await import('@/content/knowledge-tree')
+  const protocolChapter = computerNetworkBook.chapters.find(chapter => chapter.id === 'chapter-network-protocol-summary')!
+  const prepare = (data: WorkspaceData) => addNetworkProtocolSummary(data, protocolChapter)
+  if (cached) {
+    prepare(cached)
+    Object.assign(workspace, cached)
   }
-  const conflict = !!local && !!published && local.updatedAt > lastPublishedAt && published.updatedAt > lastPublishedAt && local.updatedAt !== published.updatedAt
-  const chosen = local && (conflict || !published || local.updatedAt >= published.updatedAt) ? local : published
-  if (conflict) errorMessage.value = '本机与 GitHub 都有未合并的修改，已保留本机版本。请先下载备份，再从「备份与发布」载入 GitHub 版本或发布。' 
-  if (chosen) {
-    const { computerNetworkBook } = await import('@/content/knowledge-tree')
-    addNetworkProtocolSummary(chosen, computerNetworkBook.chapters.find(chapter => chapter.id === 'chapter-network-protocol-summary')!)
-    Object.assign(workspace, chosen)
-  }
-  unpublished.value = !!local && local.updatedAt !== (published?.updatedAt || 0)
-  if (published && chosen === published) await markPublished(published.updatedAt)
-  saveStatus.value = diskAvailable.value ? '已保存到浏览器和本机文件' : '已保存到此浏览器'
-  await initializeAutomaticSync({
+  unpublished.value = workspace.updatedAt > lastPublishedAt
+  saveStatus.value = db ? '已保存到此浏览器' : '浏览器存储不可用'
+
+  configureAutomaticSync({
     get: snapshot,
-    apply: async data => { validateWorkspace(data); Object.assign(workspace, data); revision.value++; if (db) await putIDB(snapshot()); errorMessage.value = '' },
+    apply: async data => {
+      const valid = validateWorkspace(data)
+      prepare(valid)
+      Object.assign(workspace, valid)
+      revision.value++
+      unpublished.value = workspace.updatedAt > lastPublishedAt
+      await cacheRefreshedWorkspace(valid)
+      errorMessage.value = ''
+    },
     saveBase: async data => {
       if (!db) return
       await new Promise<void>((resolve, reject) => { const tx = db!.transaction('workspace', 'readwrite'); tx.objectStore('workspace').put(clone(data), 'automaticSyncBase'); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error) })
     },
-    published: async time => { await markPublished(time); unpublished.value = workspace.updatedAt > time },
-    canApply: () => (!editorOpen.value || !!document.querySelector('.ed-tabs .active')?.textContent?.includes('备份与发布')) && !document.querySelector('[contenteditable="true"]') && !document.activeElement?.closest('input, textarea, select'),
-  }, automaticBase, diskAvailable.value)
-  if (chosen && db) await putIDB(snapshot()).catch(() => {})
+    published: async time => { await markPublished(time); unpublished.value = workspace.updatedAt > lastPublishedAt },
+    canApply: () => !isInlineEditing() && (!editorOpen.value || !!document.querySelector('.ed-tabs .active')?.textContent?.includes('备份与发布')) && !document.querySelector('[contenteditable="true"]') && !document.activeElement?.closest('input, textarea, select'),
+  }, automaticBase)
+
+  let pending: { published?: WorkspaceData; disk?: WorkspaceData } | undefined
+  let retried = false
+  const isEditing = () => isInlineEditing() || editorOpen.value
+  function applyRefresh() {
+    if (!pending || isEditing() || document.activeElement?.closest('input, textarea, select, [contenteditable="true"]')) return
+    const { published, disk } = pending
+    pending = undefined
+    const local = cached || workspace.updatedAt ? workspace : undefined
+    const localChanged = !!local && local.updatedAt > lastPublishedAt
+    const latestLocal = disk && !localChanged && (!local || disk.updatedAt > local.updatedAt) ? disk : local
+    const conflict = !!latestLocal && !!published && latestLocal.updatedAt > lastPublishedAt &&
+      published.updatedAt > lastPublishedAt && latestLocal.updatedAt !== published.updatedAt
+    const chosen = !conflict && published && (!latestLocal || published.updatedAt > latestLocal.updatedAt)
+      ? published : latestLocal
+
+    if (conflict) errorMessage.value = '本机与 GitHub 都有未合并的修改，当前继续使用本机版本。可在「备份与发布」中处理。'
+    if (chosen && chosen !== workspace) {
+      prepare(chosen)
+      const publishedAt = chosen === published ? chosen.updatedAt : undefined
+      if (publishedAt !== undefined) lastPublishedAt = Math.max(lastPublishedAt, publishedAt)
+      const changed = chosen.updatedAt !== workspace.updatedAt || contentSignature(chosen) !== contentSignature(workspace)
+      Object.assign(workspace, chosen)
+      if (changed) revision.value++
+      void cacheRefreshedWorkspace(chosen, publishedAt).catch(() => {})
+    } else if (published && published.updatedAt === workspace.updatedAt && published.updatedAt > lastPublishedAt) {
+      prepare(published)
+      if (contentSignature(published) === contentSignature(workspace)) {
+        lastPublishedAt = published.updatedAt
+        void cacheRefreshedWorkspace(published, lastPublishedAt).catch(() => {})
+      }
+    }
+    unpublished.value = workspace.updatedAt > lastPublishedAt
+    workspaceRefresh.value = 'ready'
+    void resumeAutomaticSync(diskAvailable.value)
+  }
+
+  async function refresh() {
+    workspaceRefresh.value = 'loading'
+    const [published, disk] = await Promise.all([readPublishedWorkspace(), readDiskWorkspace()])
+    if (published || disk) {
+      pending = { published, disk }
+      applyRefresh()
+      return
+    }
+    workspaceRefresh.value = 'unavailable'
+    void resumeAutomaticSync(diskAvailable.value)
+    if (navigator.onLine && !retried) {
+      retried = true
+      window.setTimeout(retry, 4000)
+    }
+  }
+  function retry() {
+    if (workspaceRefresh.value === 'unavailable') void refresh()
+  }
+  watch(isEditing, applyRefresh)
+  document.addEventListener('focusout', () => {
+    if (pending) window.setTimeout(applyRefresh, 0)
+  })
+  window.addEventListener('online', retry)
+  void refresh()
 }
 function queueSave() {
   const data = snapshot()
@@ -231,8 +347,9 @@ export function addTrash(data: WorkspaceData, item: Omit<TrashItem, 'id' | 'time
 export async function flushSave() { await saving }
 
 export async function markPublished(time: number) {
+  lastPublishedAt = Math.max(lastPublishedAt, time)
   if (!db) return
-  await new Promise<void>((resolve, reject) => { const tx = db!.transaction('workspace', 'readwrite'); tx.objectStore('workspace').put(time, 'lastPublishedAt'); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error) }).catch(() => {})
+  await new Promise<void>((resolve, reject) => { const tx = db!.transaction('workspace', 'readwrite'); tx.objectStore('workspace').put(lastPublishedAt, 'lastPublishedAt'); tx.oncomplete = () => resolve(); tx.onerror = () => reject(tx.error) }).catch(() => {})
 }
 export async function reloadPublished() {
   const response = await fetch(`${import.meta.env.BASE_URL}editor/content.json?t=${Date.now()}`, { cache: 'no-store' })

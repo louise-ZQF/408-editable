@@ -5,4 +5,6 @@ import 'katex/dist/katex.min.css'
 import './styles/main.css'
 
 import { initializeWorkspace } from '@/editor/store'
-initializeWorkspace().finally(() => createApp(App).use(router).mount('#app'))
+import { inlineMode } from '@/editor/inline'
+
+void initializeWorkspace(() => inlineMode.value).finally(() => createApp(App).use(router).mount('#app'))

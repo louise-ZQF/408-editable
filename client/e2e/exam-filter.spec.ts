@@ -23,20 +23,16 @@ test("真题筛选抽屉：勾选条件并应用，URL 携带筛选 query", asyn
   await expect(searchInput).toBeVisible();
   await expect(searchInput).toBeEnabled();
 
-  // 勾选某一年份（选择出现在 chips 里的一个年份按钮）
-  const yearChips = page.locator(".filter-chip");
-  const count = await yearChips.count();
-  expect(count).toBeGreaterThan(2); // 至少 "全部" + 若干年份
-  // 点第 2 个 chip（具体年份，非"全部"）
-  await yearChips.nth(1).click();
+  // 页面可以先于真题筛选数据打开，等待具体年份按钮加载。
+  const yearChip = page.getByRole("button", { name: /^\d{4}$/ }).first();
+  await yearChip.click();
 
   // 勾选题型"选择题"
   const typeChips = page.locator('.filter-chip').filter({ hasText: /选择题/ });
   await typeChips.first().click();
 
   // 检查 URL query 已被写入（replace）
-  const url = page.url();
-  expect(url).toMatch(/year=\d+/);
+  await expect(page).toHaveURL(/year=\d+/);
   // 题库选项筛选更新（列表仍在渲染，无崩溃）
   await expect(page.locator("main section").first()).toBeVisible();
 

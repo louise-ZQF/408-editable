@@ -26,12 +26,15 @@ function connectionError(error: unknown) {
 async function applyPending() {
   if (!adapter || !pending || !adapter.canApply()) return
   const item = pending
-  const merged = mergeWorkspaces(item.sent, adapter.get(), item.canonical)
+  const current = adapter.get()
+  const merged = mergeWorkspaces(item.sent, current, item.canonical)
   pending = undefined
   base = item.canonical
-  await adapter.saveBase(base)
-  if (contentSignature(adapter.get()) !== contentSignature(merged)) await adapter.apply(merged)
+  const savedBase = adapter.saveBase(base)
+  // 先发起两项保存，再等待结果，避免用户在等待写盘时输入的新修改被旧版本覆盖。
+  const applied = contentSignature(current) !== contentSignature(merged) ? adapter.apply(merged) : undefined
   if (contentSignature(merged) !== contentSignature(item.canonical)) queued = merged
+  await Promise.all([savedBase, applied])
 }
 function send() {
   if (running) return running
@@ -65,12 +68,14 @@ export function queueAutomaticSync(data: WorkspaceData) {
   void send()
   return true
 }
-export async function initializeAutomaticSync(value: Adapter, storedBase: WorkspaceData | undefined, localAvailable: boolean) {
+export function configureAutomaticSync(value: Adapter, storedBase: WorkspaceData | undefined) {
   adapter = value; base = storedBase
+}
+export async function resumeAutomaticSync(localAvailable: boolean) {
+  if (automaticSyncEnabled.value) return
   let enabled = localAvailable
   try { enabled ||= localStorage.getItem(enabledKey) === 'true' } catch { /* 使用本机默认值。 */ }
-  if (!enabled || !availableSite()) return
-  await enableAutomaticSync()
+  if (enabled) await enableAutomaticSync()
 }
 function startPolling() {
   if (retryTimer) return

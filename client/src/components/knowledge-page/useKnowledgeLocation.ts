@@ -43,18 +43,26 @@ export function findSearchRange(element: HTMLElement, query: string): Range | un
   }
 }
 
-export function useKnowledgeLocation(id: Ref<string>, query: Ref<string>, ready: Ref<boolean>) {
+export function useKnowledgeLocation(id: Ref<string>, query: Ref<string>, ready: Ref<boolean>, entries: Ref<unknown>) {
   let dispose = () => {}
+  let target: { element: HTMLElement; query: string } | undefined
   let sequence = 0
+
+  function clearTarget() {
+    dispose()
+    target = undefined
+  }
 
   async function locate() {
     const current = ++sequence
-    dispose()
-    if (!ready.value || !id.value) return
+    if (!ready.value || !id.value) { clearTarget(); return }
     await nextTick()
     if (current !== sequence) return
     const element = document.getElementById(id.value)
-    if (!element) return
+    if (!element) { clearTarget(); return }
+    if (target?.element === element && target.query === query.value) return
+    clearTarget()
+    target = { element, query: query.value }
 
     const range = findSearchRange(element, query.value)
     const previousTabIndex = element.getAttribute('tabindex')
@@ -68,7 +76,7 @@ export function useKnowledgeLocation(id: Ref<string>, query: Ref<string>, ready:
     let frame = 0
     let observer: ResizeObserver | undefined
     const scroll = () => {
-      if (stopped || current !== sequence || !element.isConnected) return
+      if (stopped || !element.isConnected) return
       const rect = range?.getBoundingClientRect()
       const position = rect?.height ? rect : element.getBoundingClientRect()
       window.scrollTo({
@@ -90,6 +98,7 @@ export function useKnowledgeLocation(id: Ref<string>, query: Ref<string>, ready:
       if (previousTabIndex === null) element.removeAttribute('tabindex')
       else element.setAttribute('tabindex', previousTabIndex)
       css.highlights?.delete('knowledge-search')
+      dispose = () => {}
     }
     for (const event of ['wheel', 'touchstart', 'pointerdown', 'keydown']) window.addEventListener(event, stopTracking, { passive: true })
     frame = requestAnimationFrame(() => {
@@ -104,6 +113,6 @@ export function useKnowledgeLocation(id: Ref<string>, query: Ref<string>, ready:
     })
   }
 
-  watch([id, query, ready], () => void locate(), { immediate: true, flush: 'post' })
-  onBeforeUnmount(() => { sequence++; dispose() })
+  watch([id, query, ready, entries], () => void locate(), { immediate: true, flush: 'post' })
+  onBeforeUnmount(() => { sequence++; clearTarget() })
 }

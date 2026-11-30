@@ -1,5 +1,5 @@
 import { computed, onMounted, ref, watch } from "vue";
-import { revision } from '@/editor/store';
+import { revision, workspaceRefresh } from '@/editor/store';
 import { flushInlineDrafts, inlineFeedback } from '@/editor/inline';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
 import { content, knowledgeBooks } from "@/content";
@@ -37,6 +37,7 @@ export function useKnowledgeReader() {
   const articleEntries = ref<SectionArticleEntry[]>([]);
   const loading = ref(true);
   const error = ref("");
+  const waitingForWorkspace = ref(false);
 
   const books = knowledgeBooks;
   const routeContentId = computed(() => String(route.params.sectionId || ""));
@@ -48,6 +49,7 @@ export function useKnowledgeReader() {
     requestedBlock,
     computed(() => String(route.query.q || '')),
     computed(() => !loading.value && section.value?.id === routeContentId.value),
+    articleEntries,
   );
   const tocEntries = computed(() =>
     articleEntries.value.map((entry) => ({
@@ -101,6 +103,17 @@ export function useKnowledgeReader() {
     if (target) selectSection(target.id);
   }
 
+  function waitForMissingLocation() {
+    if (workspaceRefresh.value === 'ready') return false;
+    waitingForWorkspace.value = true;
+    section.value = undefined;
+    articleEntries.value = [];
+    if (workspaceRefresh.value === 'unavailable') {
+      error.value = '暂时无法下载这个知识页。网络恢复后会重试，也可先从书籍目录阅读其他内容。';
+    }
+    return true;
+  }
+
   let loadSequence = 0;
   async function loadSection(id: string, background = false) {
     const sequence = ++loadSequence;
@@ -109,9 +122,11 @@ export function useKnowledgeReader() {
     const isCurrent = () => sequence === loadSequence && requestedBookId === bookId.value && id === routeContentId.value;
     if (!background) loading.value = true;
     error.value = "";
+    waitingForWorkspace.value = false;
     try {
       const nextSection = findSelectedSection(id);
       if (!nextSection) {
+        if (waitForMissingLocation()) return;
         const firstSection = book.value.chapters.flatMap(chapter => chapter.sections)[0];
         if (firstSection) {
           await router.replace({
@@ -187,8 +202,13 @@ export function useKnowledgeReader() {
       if (sequence !== bookLoadSequence || requestedBookId !== bookId.value) return;
       book.value = nextBook;
       if (!book.value) { section.value = undefined; articleEntries.value = []; loading.value = false; return; }
-      if (book.value.id !== bookId.value) { await router.replace({ name: 'knowledge', params: { bookId: book.value.id } }); return; }
+      if (book.value.id !== bookId.value) {
+        if (waitForMissingLocation()) { loading.value = false; return; }
+        await router.replace({ name: 'knowledge', params: { bookId: book.value.id } });
+        return;
+      }
       if (!routeContentId.value) {
+        waitingForWorkspace.value = false;
         const firstSection = book.value.chapters.flatMap(chapter => chapter.sections)[0];
         if (firstSection) {
           await router.replace({
@@ -226,7 +246,9 @@ export function useKnowledgeReader() {
     if (!id || !book.value || book.value.id !== bookId.value) return;
     void loadSection(id);
   });
-  watch(revision, () => void loadBook(true));
+  watch([revision, workspaceRefresh], ([current], [previous]) => {
+    if (current !== previous || waitingForWorkspace.value) void loadBook(true);
+  });
   async function saveBeforeNavigation() { try { await flushInlineDrafts() } catch (error) { inlineFeedback(error instanceof Error ? error.message : String(error), true); return false } }
   onBeforeRouteLeave(saveBeforeNavigation);
   onBeforeRouteUpdate(saveBeforeNavigation);
@@ -240,7 +262,7 @@ export function useKnowledgeReader() {
     books,
     changePage,
     error,
-    loading,
+    loading: computed(() => loading.value || (waitingForWorkspace.value && workspaceRefresh.value === 'loading')),
     page,
     section,
     sectionExam,
