@@ -147,12 +147,15 @@ export async function initializeWorkspace() {
   } catch { errorMessage.value = '浏览器存储不可用，请及时导出备份。' }
   let published: WorkspaceData | undefined
   try {
-    const r = await fetch(`${import.meta.env.BASE_URL}editor/content.json?t=${Date.now()}`, { cache: 'no-store' })
+    const r = await fetch(`${import.meta.env.BASE_URL}editor/content.json?t=${Date.now()}`, {
+      cache: 'no-store',
+      signal: AbortSignal.timeout(10_000),
+    })
     if (r.ok) published = validateWorkspace(await r.json())
   } catch { /* 无发布数据时使用原教材。 */ }
   if (location.hostname === 'localhost' || location.hostname === '127.0.0.1') {
     try {
-      const r = await fetch('/__editor/data')
+      const r = await fetch('/__editor/data', { signal: AbortSignal.timeout(3_000) })
       if (r.headers.get('Content-Type')?.includes('application/json')) {
         const data = await r.json(); diskAvailable.value = true
         if (data && (!local || data.updatedAt > local.updatedAt)) local = validateWorkspace(data)
