@@ -1,4 +1,4 @@
-import { computed, nextTick, onMounted, ref, watch } from "vue";
+import { computed, onMounted, ref, watch } from "vue";
 import { revision } from '@/editor/store';
 import { flushInlineDrafts, inlineFeedback } from '@/editor/inline';
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from "vue-router";
@@ -105,6 +105,8 @@ export function useKnowledgeReader() {
   async function loadSection(id: string, background = false) {
     const sequence = ++loadSequence;
     if (!book.value) return;
+    const requestedBookId = book.value.id;
+    const isCurrent = () => sequence === loadSequence && requestedBookId === bookId.value && id === routeContentId.value;
     if (!background) loading.value = true;
     error.value = "";
     try {
@@ -139,49 +141,51 @@ export function useKnowledgeReader() {
             buildFallbackArticle(point),
         })),
       );
+      if (!isCurrent()) return;
+
+      section.value = nextSection;
+      articleEntries.value = nextEntries.map(({ point, article }) => ({ point, article, examLinks: [] }));
+      loading.value = false;
+
       const blockIds = nextEntries.flatMap(({ article }) =>
         article.subpoints.flatMap((subpoint) =>
           subpoint.blocks.map((block) => block.id),
         ),
       );
-      let links: ExamKnowledgeLink[] = [];
       try {
-        links = await content.getKnowledgeLinks(blockIds);
+        const links = await content.getKnowledgeLinks(blockIds);
+        if (!isCurrent()) return;
+        const linksByBlock = new Map<string, ExamKnowledgeLink[]>();
+        for (const link of links) {
+          const group = linksByBlock.get(link.knowledgeBlockId);
+          if (group) group.push(link);
+          else linksByBlock.set(link.knowledgeBlockId, [link]);
+        }
+        for (const entry of articleEntries.value) {
+          entry.examLinks = entry.article.subpoints.flatMap((subpoint) =>
+            subpoint.blocks.flatMap((block) => linksByBlock.get(block.id) ?? []),
+          );
+        }
       } catch {
         // 真题接口不可用时仍然优先显示静态知识正文。
       }
-
-      if (sequence !== loadSequence) return;
-      section.value = nextSection;
-      articleEntries.value = nextEntries.map(({ point, article }) => {
-        const articleBlockIds = new Set(
-          article.subpoints.flatMap((subpoint) =>
-            subpoint.blocks.map((block) => block.id),
-          ),
-        );
-        return {
-          point,
-          article,
-          examLinks: links.filter((link) =>
-            articleBlockIds.has(link.knowledgeBlockId),
-          ),
-        };
-      });
     } catch {
-      error.value = "本节内容没有加载出来，请检查知识目录与文章注册。";
+      if (isCurrent()) error.value = "本节内容没有加载出来，请检查知识目录与文章注册。";
     } finally {
-      if (sequence === loadSequence) {
-        loading.value = false;
-        await nextTick();
-      }
+      if (isCurrent()) loading.value = false;
     }
   }
 
+  let bookLoadSequence = 0;
   async function loadBook(background = false) {
+    const sequence = ++bookLoadSequence;
+    const requestedBookId = bookId.value;
     if (!background) loading.value = true;
     error.value = "";
     try {
-      book.value = await content.getBook(bookId.value);
+      const nextBook = await content.getBook(requestedBookId);
+      if (sequence !== bookLoadSequence || requestedBookId !== bookId.value) return;
+      book.value = nextBook;
       if (!book.value) { section.value = undefined; articleEntries.value = []; loading.value = false; return; }
       if (book.value.id !== bookId.value) { await router.replace({ name: 'knowledge', params: { bookId: book.value.id } }); return; }
       if (!routeContentId.value) {
@@ -197,6 +201,7 @@ export function useKnowledgeReader() {
       }
       await loadSection(routeContentId.value, background);
     } catch {
+      if (sequence !== bookLoadSequence || requestedBookId !== bookId.value) return;
       error.value = "知识目录没有加载出来，请检查 content/knowledge-tree.ts。";
       loading.value = false;
     }

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import InlineTitle from '@/editor/InlineTitle.vue'
 import { addInlineArticle, inlineAction, inlineMode } from '@/editor/inline'
 import { openEditor } from '@/editor/store'
@@ -8,7 +9,7 @@ import ReaderPageNavigation from "@/components/ReaderPageNavigation.vue";
 import KnowledgeArticle from "./KnowledgeArticle.vue";
 import type { SectionArticleEntry, SectionExamSummary } from "./pageTypes";
 
-defineProps<{
+const props = defineProps<{
   articleEntries: SectionArticleEntry[];
   error: string;
   loading: boolean;
@@ -19,13 +20,21 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{ page: [page: number] }>();
+
+const mergedHeading = computed(() => {
+  const [entry] = props.articleEntries
+  return !inlineMode.value && props.articleEntries.length === 1 && entry?.point.title === props.section?.title
+    ? entry.point.id
+    : undefined
+})
 </script>
 
 <template>
   <main
-    class="min-w-0 px-[clamp(18px,4vw,52px)] pb-24 pt-[clamp(25px,4vw,52px)]"
+    class="knowledge-main"
+    :aria-busy="loading"
   >
-    <div class="mx-auto max-w-[900px]">
+    <div class="knowledge-sheet">
       <div
         class="min-h-[min(68vh,620px)] min-w-0 bg-white"
       >
@@ -37,50 +46,50 @@ const emit = defineEmits<{ page: [page: number] }>();
         </div>
         <template v-else-if="section">
           <header
-            class="mb-6 flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[#e6ecf4] pb-4 sm:mb-8 sm:gap-x-4 sm:pb-6"
+            class="knowledge-page-heading"
           >
             <h1
-              class="m-0 min-w-0 text-[clamp(1.85rem,4vw,2.6rem)] font-bold leading-tight tracking-[-.038em] text-[#101a2d]"
+              :id="mergedHeading ? `article-${mergedHeading}` : undefined"
+              class="knowledge-title"
+              tabindex="-1"
             >
               <InlineTitle :title="section.title" :node-id="section.id" />
             </h1>
-            <RouterLink
-              v-if="sectionExam.examCount"
-              :to="{
-                name: 'exams',
-                query: { knowledgeBlockIds: sectionExam.blockIds.join(',') },
-              }"
-              class="group inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#eef4fd] px-2.5 text-[12px] font-semibold text-[#2e5596] transition-colors hover:bg-[#e4edf9]"
-            >
-              <span class="font-bold text-[#12327f]">{{
-                sectionExam.examCount
-              }}</span>
-              <span>道关联真题</span>
-              <span
-                class="transition-transform duration-150 group-hover:translate-x-0.5"
-                aria-hidden="true"
-                >→</span
+            <div class="knowledge-heading-actions">
+              <RouterLink
+                v-if="sectionExam.examCount"
+                :to="{
+                  name: 'exams',
+                  query: { knowledgeBlockIds: sectionExam.blockIds.join(',') },
+                }"
+                class="group inline-flex min-h-9 items-center gap-1.5 rounded-lg bg-[#eef4fd] px-2.5 text-[12px] font-semibold text-[#2e5596] transition-colors hover:bg-[#e4edf9]"
               >
-            </RouterLink>
-            <RouterLink
-              :to="{ name: 'search' }"
-              aria-label="全站搜索"
-              class="ml-auto inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-[#31559e] transition-colors hover:bg-[#eef4ff] focus-visible:outline-2 focus-visible:outline-[#2855bf]"
-            >
-              <Search class="h-4 w-4" aria-hidden="true" />
-              <span class="hidden sm:inline">全站搜索</span>
-            </RouterLink>
+                <span class="font-bold text-[#12327f]">{{ sectionExam.examCount }}</span>
+                <span>道关联真题</span>
+                <span class="transition-transform duration-150 group-hover:translate-x-0.5" aria-hidden="true">→</span>
+              </RouterLink>
+              <RouterLink
+                :to="{ name: 'search' }"
+                aria-label="全站搜索"
+                class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center gap-1.5 rounded-lg px-2.5 text-[13px] font-semibold text-[#31559e] transition-colors hover:bg-[#eef4ff] focus-visible:outline-2 focus-visible:outline-[#2855bf]"
+              >
+                <Search class="h-4 w-4" aria-hidden="true" />
+                <span class="hidden sm:inline">全站搜索</span>
+              </RouterLink>
+            </div>
           </header>
 
           <div data-testid="knowledge-article-column" class="min-w-0">
             <section
               v-for="entry in articleEntries"
               :key="entry.point.id"
-              class="min-w-0 border-t border-[#e6ecf4] py-10 first:border-t-0 first:pt-0 sm:py-12"
+              class="knowledge-article-section"
             >
               <header
+                v-if="mergedHeading !== entry.point.id"
                 :id="`article-${entry.point.id}`"
-                class="mb-7 scroll-mt-24 sm:mb-8"
+                class="mb-6"
+                tabindex="-1"
               >
                 <h2
                   class="m-0 text-[clamp(1.4rem,2.65vw,2rem)] font-semibold leading-tight tracking-[-.027em] text-[#101a2d]"
@@ -112,3 +121,44 @@ const emit = defineEmits<{ page: [page: number] }>();
     </div>
   </main>
 </template>
+
+<style scoped>
+.knowledge-main {
+  --knowledge-line-height: 1.82;
+  --knowledge-text-size: clamp(1rem, 0.96rem + 0.25vw, 1.105rem);
+  min-width: 0;
+  padding: clamp(24px, 3.5vw, 48px) clamp(16px, 3.2vw, 46px) 6rem;
+}
+.knowledge-sheet { max-width: 880px; margin-inline: auto; }
+.knowledge-page-heading {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px 14px;
+  margin-bottom: clamp(24px, 3vw, 36px);
+  padding-bottom: clamp(16px, 2vw, 24px);
+  border-bottom: 1px solid #e1e7ef;
+}
+.knowledge-title {
+  margin: 0;
+  overflow-wrap: anywhere;
+  color: #101a2d;
+  font-size: clamp(1.7rem, 1.2rem + 1.6vw, 2.5rem);
+  font-weight: 720;
+  line-height: 1.25;
+  letter-spacing: -.03em;
+}
+.knowledge-heading-actions { display: flex; align-items: center; justify-content: end; gap: 4px; }
+.knowledge-article-section { min-width: 0; padding-block: clamp(28px, 4vw, 48px); }
+.knowledge-article-section:first-child { padding-top: 0; }
+.knowledge-article-section + .knowledge-article-section { border-top: 1px solid #e1e7ef; }
+.knowledge-main :deep(.knowledge-prose) {
+  color: #2b394e;
+  font-size: var(--knowledge-text-size);
+  line-height: var(--knowledge-line-height);
+}
+.knowledge-main :deep([id]) { scroll-margin-top: var(--reader-anchor-offset, 100px); }
+@media (max-width: 479px) {
+  .knowledge-heading-actions:has(a:first-child:not(:last-child)) { grid-column: 1 / -1; justify-content: space-between; }
+}
+</style>

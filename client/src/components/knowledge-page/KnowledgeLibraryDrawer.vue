@@ -263,11 +263,11 @@ watch(
   >
     <template #header><h2 class="m-0 text-[15px] font-semibold">书籍目录</h2></template>
 
-    <section class="shrink-0 border-b border-[#d8e0eb] px-5 pb-5 pt-5">
+    <section class="shrink-0 border-b border-[#e5eaf1] px-4 py-4">
 
       <div
         ref="searchBoxRef"
-        class="relative mb-5 block"
+        class="relative mb-3.5 block"
         @focusout="onSearchFocusout"
         @pointerenter="warmSearch"
       >
@@ -287,7 +287,8 @@ watch(
           v-model="sidebarQuery"
           type="search"
           class="h-10 w-full rounded-xl border border-[#d5deea] bg-white pl-9 pr-3 text-[13px] outline-none transition placeholder:text-slate-400 hover:border-[#aebbd0] focus:border-[#6686c7]"
-          placeholder="搜索知识点（回车前往搜索页）"
+          placeholder="搜索知识点"
+          aria-label="搜索知识目录"
           autocomplete="off"
           spellcheck="false"
           @focus="

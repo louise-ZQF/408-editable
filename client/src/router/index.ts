@@ -43,8 +43,8 @@ const router = createRouter({
   ],
 });
 
-router.beforeEach(() => {
-  isNavigating.value = true
+router.beforeEach((to, from) => {
+  isNavigating.value = to.name !== 'knowledge' || from.name !== 'knowledge'
 })
 router.afterEach(() => {
   isNavigating.value = false

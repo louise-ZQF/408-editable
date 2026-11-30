@@ -13,8 +13,10 @@ const reader = useKnowledgeReader()
     left-label="书籍目录"
     right-label="本节目录"
     :context-label="reader.book.value?.title"
-    :left-width="304"
-    :right-width="270"
+    :left-width="252"
+    :right-width="230"
+    :loading="reader.loading.value"
+    reading-columns
   >
     <template #left="{ open, pinned, compact, hover, pin, closeOnSelect }">
       <KnowledgeLibraryDrawer
@@ -27,7 +29,7 @@ const reader = useKnowledgeReader()
         :compact="compact"
         @hover="hover"
         @pin="pin"
-        @select-book="reader.selectBook"
+        @select-book="reader.selectBook($event); closeOnSelect()"
         @select-section="reader.selectSection($event); closeOnSelect()"
       />
     </template>

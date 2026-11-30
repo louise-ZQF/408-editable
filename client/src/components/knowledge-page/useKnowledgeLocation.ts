@@ -6,6 +6,10 @@ export function knowledgeAnchor(block: unknown, hash: string): string {
   try { return decodeURIComponent(anchor) } catch { return anchor }
 }
 
+export function getKnowledgeAnchorOffset(element: HTMLElement): number {
+  return Number.parseFloat(getComputedStyle(element).scrollMarginTop) || 100
+}
+
 /** 用 Range 定位跨加粗、链接等节点的文字，不修改正文或个人编辑数据。 */
 export function findSearchRange(element: HTMLElement, query: string): Range | undefined {
   const clean = query.trim().toLowerCase()
@@ -67,7 +71,10 @@ export function useKnowledgeLocation(id: Ref<string>, query: Ref<string>, ready:
       if (stopped || current !== sequence || !element.isConnected) return
       const rect = range?.getBoundingClientRect()
       const position = rect?.height ? rect : element.getBoundingClientRect()
-      window.scrollTo({ top: Math.max(0, position.top + window.scrollY - 100), behavior: 'instant' })
+      window.scrollTo({
+        top: Math.max(0, position.top + window.scrollY - getKnowledgeAnchorOffset(element)),
+        behavior: 'instant',
+      })
     }
     const stopTracking = () => {
       stopped = true

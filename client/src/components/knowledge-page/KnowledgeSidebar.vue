@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import InlineNodeActions from '@/editor/InlineNodeActions.vue';
-import { computed, ref, watch } from "vue";
+import { computed, nextTick, ref, watch } from "vue";
 import type { Chapter } from "@/types";
 
 const props = defineProps<{
@@ -30,6 +30,7 @@ function loadOpenChapterId() {
 }
 
 const openChapterId = ref(loadOpenChapterId());
+const sidebar = ref<HTMLElement>();
 
 const normalizedQuery = computed(() => props.query?.trim().toLowerCase() || "");
 const visibleChapters = computed(() => {
@@ -73,15 +74,24 @@ function toggleChapter(chapterId: string) {
   }
 }
 
-function syncToActiveSection() {
+async function syncToActiveSection() {
   if (!props.activeSectionId) return;
   const chapter = props.chapters.find((candidate) =>
     candidate.sections.some((section) => section.id === props.activeSectionId),
   );
   if (chapter) openChapterId.value = chapter.id;
+  await nextTick();
+  if (!props.open || normalizedQuery.value) return;
+  const container = sidebar.value;
+  const active = container?.querySelector('[aria-current="page"]');
+  if (!container || !active) return;
+  const viewport = container.getBoundingClientRect();
+  const item = active.getBoundingClientRect();
+  if (item.top < viewport.top + 8) container.scrollTop += item.top - viewport.top - 8;
+  else if (item.bottom > viewport.bottom - 8) container.scrollTop += item.bottom - viewport.bottom + 8;
 }
 
-watch(() => props.activeSectionId, syncToActiveSection, { immediate: true });
+watch(() => props.activeSectionId, syncToActiveSection, { immediate: true, flush: 'post' });
 
 // 呼出侧栏时定位到当前 section 所在的章，而不是沿用上次手动打开的章；
 // 目录搜索进行中则不打断搜索的展开状态。
@@ -100,15 +110,11 @@ watch(normalizedQuery, () => {
 
 <template>
   <nav
+    ref="sidebar"
     data-testid="knowledge-sidebar"
-    class="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-24 pt-3"
+    class="reader-directory min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-24 pt-3"
     aria-label="知识目录"
   >
-    <div
-      class="mb-2 px-3 py-2 font-mono text-[10px] font-bold tracking-[.15em] text-slate-400"
-    >
-      目录
-    </div>
     <ol class="m-0 list-none space-y-1 p-0">
       <li
         v-for="(chapter, chapterIndex) in visibleChapters"
@@ -120,7 +126,7 @@ watch(normalizedQuery, () => {
       >
         <button
           type="button"
-          class="grid w-full origin-left grid-cols-[34px_minmax(0,1fr)_18px] items-center gap-2 px-3 py-[13px] text-left transition-colors duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#12327f]"
+          class="grid min-h-11 w-full grid-cols-[20px_minmax(0,1fr)_16px] items-center gap-2 px-2.5 py-2 text-left transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#12327f]"
           :class="
             openChapterId === chapter.id
               ? 'rounded-t-[6px] bg-[#f4f7fc] text-[#071225]'
@@ -140,7 +146,7 @@ watch(normalizedQuery, () => {
             >{{ String(chapterIndex + 1).padStart(2, "0") }}</span
           >
           <span
-            class="min-w-0 text-[16px] font-semibold leading-6 tracking-[-.018em]"
+            class="min-w-0 text-[15px] font-semibold leading-6 tracking-[-.012em]"
             >{{ chapter.title }}</span
           >
           <span
@@ -155,12 +161,13 @@ watch(normalizedQuery, () => {
           class="chapter-sections"
           :class="openChapterId === chapter.id ? 'is-open' : ''"
           :aria-hidden="openChapterId === chapter.id ? undefined : 'true'"
+          :inert="openChapterId !== chapter.id"
         >
           <ul class="chapter-sections-inner m-0 list-none px-1.5 pb-2 pt-1">
             <li v-for="section in chapter.sections" :key="section.id">
               <button
                 type="button"
-                class="block w-full rounded-[4px] py-2 pl-[46px] pr-3 text-left text-[15px] leading-6 tracking-[-.012em] transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#12327f]"
+                class="block w-full rounded-[4px] py-2 pl-[32px] pr-2.5 text-left text-[14px] leading-5 transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#12327f]"
                 :class="
                   section.id === activeSectionId
                     ? 'bg-[#edf3ff] font-semibold text-[#12327f]'

@@ -11,24 +11,33 @@ const props = defineProps<{
   leftLabel: string
   rightLabel: string
   contextLabel?: string
+  readingColumns?: boolean
+  loading?: boolean
 }>()
 
 const desktopQuery = '(min-width: 1200px)'
+const wideQuery = '(min-width: 1440px)'
 const desktop = ref(false)
-const pinned = ref<Record<Side, boolean>>({ left: false, right: false })
+const wide = ref(false)
+const desktopPins = ref<Partial<Record<Side, boolean>>>({})
+const compactPanel = ref<Side>()
 const preview = ref<Side>()
 const leftButton = ref<HTMLButtonElement>()
 const rightButton = ref<HTMLButtonElement>()
 const closeDelay: Partial<Record<Side, number>> = {}
 let desktopMedia: MediaQueryList | undefined
+let wideMedia: MediaQueryList | undefined
 
+const pinned = computed(() => ({
+  left: desktop.value ? desktopPins.value.left ?? Boolean(props.readingColumns) : compactPanel.value === 'left',
+  right: desktop.value ? desktopPins.value.right ?? Boolean(props.readingColumns && wide.value) : compactPanel.value === 'right',
+}))
 const open = (side: Side) => pinned.value[side] || preview.value === side
-const compactPanel = computed(() => desktop.value ? undefined : pinned.value.left ? 'left' : pinned.value.right ? 'right' : undefined)
 const layoutStyle = computed(() => ({
   '--reader-left-width': `${props.leftWidth}px`,
   '--reader-right-width': `${props.rightWidth}px`,
   '--reader-left-space': desktop.value && pinned.value.left ? `${props.leftWidth}px` : '0px',
-  '--reader-right-space': desktop.value && pinned.value.right ? `${props.rightWidth}px` : '0px',
+  '--reader-right-space': desktop.value && pinned.value.right && (!props.readingColumns || wide.value) ? `${props.rightWidth}px` : '0px',
 }))
 
 function hover(side: Side, value: boolean) {
@@ -45,14 +54,18 @@ function hover(side: Side, value: boolean) {
 }
 
 function pin(side: Side, value: boolean, restoreFocus = false) {
-  pinned.value[side] = value
+  if (desktop.value) desktopPins.value[side] = value
+  else compactPanel.value = value ? side : undefined
   preview.value = undefined
-  if (value && !desktop.value) pinned.value[side === 'left' ? 'right' : 'left'] = false
   if (restoreFocus) (side === 'left' ? leftButton : rightButton).value?.focus({ preventScroll: true })
 }
 
-function closeCompact(side: Side) {
+function closeOnSelect(side: Side) {
   if (!desktop.value && pinned.value[side]) pin(side, false, true)
+  if (props.readingColumns && side === 'right' && desktop.value && !wide.value) {
+    delete desktopPins.value.right
+    preview.value = undefined
+  }
 }
 
 function pressEscape(event: KeyboardEvent) {
@@ -62,7 +75,9 @@ function pressEscape(event: KeyboardEvent) {
     return
   }
   if (preview.value && !pinned.value[preview.value]) {
-    pin(preview.value, false, true)
+    const button = preview.value === 'left' ? leftButton : rightButton
+    preview.value = undefined
+    button.value?.focus({ preventScroll: true })
     return
   }
   const target = event.target
@@ -73,32 +88,44 @@ function pressEscape(event: KeyboardEvent) {
   else if (target === rightButton.value && pinned.value.right) pin('right', false, true)
 }
 
-function updateDesktop() {
+function updateViewport() {
+  const wasDesktop = desktop.value
   desktop.value = Boolean(desktopMedia?.matches)
+  wide.value = Boolean(wideMedia?.matches)
   preview.value = undefined
-  if (!desktop.value && pinned.value.left && pinned.value.right) pinned.value.right = false
+  if (!props.readingColumns && wasDesktop !== desktop.value) {
+    if (desktop.value) {
+      desktopPins.value = { left: compactPanel.value === 'left', right: compactPanel.value === 'right' }
+    } else {
+      compactPanel.value = desktopPins.value.left ? 'left' : desktopPins.value.right ? 'right' : undefined
+    }
+  }
+  if (desktop.value) compactPanel.value = undefined
 }
 
 onMounted(() => {
   desktopMedia = window.matchMedia(desktopQuery)
-  updateDesktop()
-  desktopMedia.addEventListener('change', updateDesktop)
+  wideMedia = window.matchMedia(wideQuery)
+  updateViewport()
+  desktopMedia.addEventListener('change', updateViewport)
+  wideMedia.addEventListener('change', updateViewport)
   window.addEventListener('keydown', pressEscape)
 })
 onBeforeUnmount(() => {
-  desktopMedia?.removeEventListener('change', updateDesktop)
+  desktopMedia?.removeEventListener('change', updateViewport)
+  wideMedia?.removeEventListener('change', updateViewport)
   window.removeEventListener('keydown', pressEscape)
   for (const timer of Object.values(closeDelay)) window.clearTimeout(timer)
 })
 </script>
 
 <template>
-  <div class="reader-layout min-h-screen bg-white text-[#101a2d]" :style="layoutStyle">
+  <div class="reader-layout min-h-screen bg-white text-[#101a2d]" :class="{ 'reader-layout--knowledge': readingColumns }" :style="layoutStyle">
     <nav class="reader-toolbar" aria-label="阅读导航">
       <div class="reader-toolbar-inner">
         <button
           ref="leftButton" type="button" class="reader-toolbar-button justify-self-start"
-          :aria-label="`悬停展开${leftLabel}`" :aria-expanded="open('left')" aria-controls="reader-drawer-left"
+          :aria-label="readingColumns ? undefined : `悬停展开${leftLabel}`" :aria-expanded="open('left')" aria-controls="reader-drawer-left"
           @pointerenter="$event.pointerType === 'mouse' && hover('left', true)"
           @pointerleave="$event.pointerType === 'mouse' && hover('left', false)"
           @click="pin('left', !pinned.left)"
@@ -112,7 +139,7 @@ onBeforeUnmount(() => {
         </div>
         <button
           ref="rightButton" type="button" class="reader-toolbar-button justify-self-end"
-          :aria-label="`悬停展开${rightLabel}`" :aria-expanded="open('right')" aria-controls="reader-drawer-right"
+          :aria-label="readingColumns ? undefined : `悬停展开${rightLabel}`" :aria-expanded="open('right')" aria-controls="reader-drawer-right"
           @pointerenter="$event.pointerType === 'mouse' && hover('right', true)"
           @pointerleave="$event.pointerType === 'mouse' && hover('right', false)"
           @click="pin('right', !pinned.right)"
@@ -121,6 +148,7 @@ onBeforeUnmount(() => {
           {{ rightLabel }}
         </button>
       </div>
+      <span v-if="loading" class="reader-loading" aria-hidden="true" />
     </nav>
 
     <Transition>
@@ -134,7 +162,7 @@ onBeforeUnmount(() => {
       name="left" :open="open('left')" :pinned="pinned.left && desktop" :compact="!desktop"
       :hover="(value: boolean) => hover('left', value)"
       :pin="(value: boolean) => pin('left', value, !value && !desktop)"
-      :close-on-select="() => closeCompact('left')"
+      :close-on-select="() => closeOnSelect('left')"
     />
 
     <div class="reader-content" :inert="Boolean(compactPanel)">
@@ -145,19 +173,42 @@ onBeforeUnmount(() => {
       name="right" :open="open('right')" :pinned="pinned.right && desktop" :compact="!desktop"
       :hover="(value: boolean) => hover('right', value)"
       :pin="(value: boolean) => pin('right', value, !value && !desktop)"
-      :close-on-select="() => closeCompact('right')"
+      :close-on-select="() => closeOnSelect('right')"
     />
   </div>
 </template>
 
 <style scoped>
 .reader-layout { --reader-toolbar-height: 60px; }
+.reader-layout--knowledge {
+  --reader-anchor-offset: calc(var(--reader-toolbar-height) + 24px);
+}
+.reader-layout--knowledge :deep(.reader-directory) {
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+  scrollbar-color: #c5cfdd transparent;
+}
+.reader-layout--knowledge :deep(.reader-drawer > header) {
+  min-height: 56px;
+}
 .reader-toolbar {
   position: sticky;
   top: 0;
   z-index: 50;
   background: #fff;
   border-bottom: 1px solid #e5eaf1;
+}
+.reader-loading {
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  transform-origin: left;
+  background: #476cb8;
+  animation: reader-load 200ms ease-out 140ms both;
+}
+@keyframes reader-load {
+  from { opacity: 0; transform: scaleX(0); }
+  to { opacity: 1; transform: scaleX(.75); }
 }
 .reader-toolbar-inner {
   display: grid;
@@ -186,6 +237,11 @@ onBeforeUnmount(() => {
 .reader-content {
   min-width: 0;
   padding-inline: var(--reader-left-space) var(--reader-right-space);
+}
+@media (min-width: 1200px) and (max-width: 1439px) {
+  .reader-layout--knowledge :deep(.reader-drawer--right.is-pinned) {
+    box-shadow: 0 14px 40px #18264c19;
+  }
 }
 .reader-scrim {
   position: fixed;

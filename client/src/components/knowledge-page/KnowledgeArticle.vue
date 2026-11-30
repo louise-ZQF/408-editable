@@ -100,18 +100,19 @@ function renderInlineMath(text: string): string {
 </script>
 
 <template>
-  <article class="min-w-0 space-y-5">
+  <article class="min-w-0">
     <section
       v-for="(subpoint, index) in article.subpoints"
       :id="subpoint.id"
       :key="subpoint.id"
-      class="min-w-0 scroll-mt-28 border-t border-[#e6ecf4] pb-4 pt-8 first:border-t-0 first:pt-0 sm:pt-10"
+      class="knowledge-subpoint min-w-0"
+      tabindex="-1"
     >
-      <header class="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 sm:gap-x-5">
+      <header class="mb-4 flex flex-wrap items-center gap-x-3 gap-y-1 sm:mb-5 sm:gap-x-5">
         <h3
-          class="m-0 text-[clamp(1.15rem,2vw,1.45rem)] font-semibold leading-snug tracking-[-.023em] text-[#101a2d]"
+          class="knowledge-subpoint-title m-0 text-[clamp(1.15rem,1.7vw,1.4rem)] font-semibold leading-snug tracking-[-.018em] text-[#101a2d]"
         >
-          <span class="mr-2.5 align-[.12em] font-mono text-[.59em] font-semibold text-[#42628e]">{{
+          <span class="knowledge-subpoint-number mr-2.5 font-mono text-[.59em] font-semibold text-[#42628e]" aria-hidden="true">{{
             String(index + 1).padStart(2, "0")
           }}</span
           ><InlineTitle v-if="editable" :title="subpoint.title" :node-id="subpoint.id" kind="subpoint" :point-id="article.pointId || ''" /><template v-else>{{ subpoint.title }}</template>
@@ -141,7 +142,7 @@ function renderInlineMath(text: string): string {
         <button v-if="editable && inlineMode" class="inline-subpoint-delete" @click="inlineAction(() => deleteInlineSubpoint(article.pointId, subpoint.id))">删除小节</button>
       </header>
 
-      <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-6 sm:gap-7" :class="{ 'inline-drop-zone': editable && inlineMode }" :data-inline-drop-point="editable && inlineMode ? article.pointId : undefined" :data-inline-drop-subpoint="editable && inlineMode ? subpoint.id : undefined">
+      <div class="grid min-w-0 grid-cols-[minmax(0,1fr)] gap-5 sm:gap-6" :class="{ 'inline-drop-zone': editable && inlineMode }" :data-inline-drop-point="editable && inlineMode ? article.pointId : undefined" :data-inline-drop-subpoint="editable && inlineMode ? subpoint.id : undefined">
         <section
           v-for="(block, blockIndex) in subpoint.blocks"
           :id="block.id"
@@ -156,7 +157,7 @@ function renderInlineMath(text: string): string {
 
           <div
             v-else-if="block.type === 'html'"
-            class="rich-content max-w-full overflow-x-auto break-words text-[clamp(1rem,1.4vw,1.16rem)] leading-[1.88] text-[#2b394e] [&_h2]:mb-4 [&_h2]:mt-9 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:text-[#071225] [&_p]:my-5 [&_strong]:font-semibold [&_strong]:text-[#071225]"
+            class="knowledge-prose rich-content max-w-full overflow-x-auto break-words [&_h2]:mb-4 [&_h2]:mt-9 [&_h2]:text-2xl [&_h2]:font-semibold [&_h2]:text-[#071225] [&_p]:my-5 [&_strong]:font-semibold [&_strong]:text-[#071225]"
             v-html="renderRichHTML(block.html)"
           ></div>
 
@@ -238,3 +239,23 @@ function renderInlineMath(text: string): string {
     <button v-if="editable && inlineMode" class="inline-add-subpoint" @click="inlineAction(() => addInlineSubpoint(article.pointId))">＋ 添加小节</button>
   </article>
 </template>
+
+<style scoped>
+.knowledge-subpoint + .knowledge-subpoint {
+  margin-top: clamp(28px, 4vw, 44px);
+  padding-top: clamp(22px, 3vw, 32px);
+  border-top: 1px solid #e1e7ef;
+}
+.knowledge-subpoint-title { position: relative; overflow-wrap: anywhere; }
+.rich-content :deep(> :first-child) { margin-top: 0; }
+.rich-content :deep(> :last-child) { margin-bottom: 0; }
+@media (min-width: 768px) {
+  .knowledge-subpoint-number {
+    position: absolute;
+    inset-inline-end: calc(100% + 9px);
+    top: .62em;
+    margin: 0;
+    white-space: nowrap;
+  }
+}
+</style>
