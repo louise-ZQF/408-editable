@@ -26,9 +26,10 @@ test('重刷错题逐轮保存，单独标记小问，第四次错仍计数，�
 
   const pending = page.getByRole('region', { name: '待重刷' })
   const essay = pending.locator('.question-card').filter({ hasText: '第 44 题' })
-  await essay.locator('summary').first().click()
-  await expect(essay.locator('.part').filter({ hasText: '第 2 问' })).toHaveAttribute('data-rewrite-tone', 'first')
-  await expect(essay.locator('.part').filter({ hasText: '第 3 问' })).not.toHaveAttribute('data-rewrite-tone')
+  await expect(essay.locator('[data-question-part="2"] p').first()).toBeVisible()
+  await expect(essay.locator('[data-question-part="2"]')).toHaveAttribute('data-rewrite-tone', 'first')
+  await expect(essay.locator('[data-question-part="2"] p').first()).toHaveCSS('color', 'rgb(165, 34, 56)')
+  await expect(essay.locator('[data-question-part="3"]')).not.toHaveAttribute('data-rewrite-tone')
 
   for (const [number, tone] of [[2, 'second'], [3, 'third'], [4, 'repeated']] as const) {
     await page.getByRole('button', { name: `记录第 ${number} 刷` }).click()
@@ -90,4 +91,47 @@ test('演示与个人数据隔离，手机可用，支持编辑最近一轮和�
   await page.locator('input[type=file]').setInputFiles(file)
   await expect(page.getByText(/已合并备份中的 1 轮记录/)).toBeVisible()
   await expect(page.locator('.history-round')).toHaveCount(1)
+})
+
+
+test('将 2021 年 TLB 题的原文半句标色，其他原文保持原色，重刷记录同一片段的次数', async ({ page }) => {
+  await page.goto('/#/exam-rewrite?year=2021')
+  await page.getByRole('button', { name: '记录第一刷' }).click()
+  await page.getByRole('button', { name: '第 44 题第 2 问' }).click()
+  await page.getByText('第 44 题第 2 问 · 标记题干原文', { exact: true }).click()
+  const input = page.locator('#excerpt-44-2')
+  await input.fill('题干里没有这一段')
+  await page.getByRole('button', { name: '标记这段' }).click()
+  await expect(page.getByRole('alert')).toContainText('没有在对应小问的题干中找到')
+  await input.clear()
+  await page.locator('.excerpt-source p').evaluate((node) => {
+    const text = node.firstChild as Text
+    const phrase = '哪几位是 TLB 组号？'
+    const start = text.data.indexOf(phrase)
+    const selection = window.getSelection()!
+    selection.setBaseAndExtent(text, start, text, start + phrase.length)
+  })
+  await page.getByRole('button', { name: '标记这段' }).click()
+  await expect(page.getByRole('button', { name: '移除标记：哪几位是 TLB 组号？' })).toBeVisible()
+  await saveRound(page)
+
+  const stem = page.locator('.question-stem')
+  const part = stem.locator('[data-question-part="2"]')
+  const fragment = part.locator('mark')
+  await expect(part.locator('p')).toContainText('(2) 已知访问 TLB')
+  await expect(part).not.toHaveAttribute('data-rewrite-tone')
+  await expect(fragment).toHaveText('哪几位是 TLB 组号？')
+  await expect(fragment).toHaveCSS('color', 'rgb(165, 34, 56)')
+  await expect(part.locator('p')).toHaveCSS('color', 'rgb(39, 54, 75)')
+  await expect(stem.locator('mark')).toHaveCount(1)
+
+  await page.reload()
+  await expect(fragment).toHaveText('哪几位是 TLB 组号？')
+  await page.getByRole('button', { name: '记录第 2 刷' }).click()
+  await page.getByText('批量粘贴错题', { exact: true }).click()
+  await page.locator('#rewrite-batch').fill('原文：44(2)「哪几位是 TLB 组号?」')
+  await saveRound(page)
+  await expect(fragment).toHaveCSS('color', 'rgb(97, 50, 152)')
+  await page.locator('.history-round summary').filter({ hasText: '第 2 刷' }).click()
+  await expect(page.locator('.history-round[open] .history-excerpt')).toContainText('错 2 次')
 })

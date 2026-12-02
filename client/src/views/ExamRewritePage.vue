@@ -240,7 +240,7 @@ function mistakeLabel(mistake: Mistake) {
         </div>
       </section>
 
-      <p v-if="demo" class="notice">2024 年演示 · 以下是模拟的三轮记录，可展开第 42 题对比不同小问的标记。</p>
+      <p v-if="demo" class="notice">2024 年演示 · 以下是模拟的三轮记录，第 42 题原文展示不同小问的标色。</p>
       <p v-if="storageError" role="alert" class="notice error">{{ storageError }}</p>
       <p v-if="feedback" role="status" class="notice">{{ feedback }}</p>
 
@@ -276,7 +276,7 @@ function mistakeLabel(mistake: Mistake) {
             </div>
             <div v-if="remainingEssays.length" class="question-group">
               <h3>大题 <span>{{ remainingEssays.length }} 道</span></h3>
-              <RewriteQuestionCard v-for="mistake in remainingEssays" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)" :expanded="demo" />
+              <RewriteQuestionCard v-for="mistake in remainingEssays" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)" expanded />
             </div>
           </template>
         </section>
@@ -304,6 +304,11 @@ function mistakeLabel(mistake: Mistake) {
                       </template>
                       <span v-else class="mark" :data-rewrite-tone="mistakeTone(mistake.times)">{{ mistakeLabel(mistake) }} · 错 {{ mistake.times }} 次</span>
                     </div>
+                    <p v-for="excerpt in mistake.markedExcerpts" :key="`${excerpt.part}:${excerpt.text}`" class="history-excerpt">
+                      {{ excerpt.part ? `第 ${excerpt.part} 问原文` : '题干原文' }}
+                      <mark :data-rewrite-tone="mistakeTone(excerpt.times)">「{{ excerpt.text }}」</mark>
+                      · 错 {{ excerpt.times }} 次
+                    </p>
                     <p v-if="mistake.note">{{ mistake.note }}</p>
                   </li>
                 </ul>
@@ -403,6 +408,7 @@ progress::-moz-progress-bar { background: #3866af; border-radius: 100px; }
 .history-errors { display: grid; gap: 8px; margin: 6px 0 0; padding: 0; list-style: none; }
 .history-errors li + li { padding-top: 8px; border-top: 1px solid #edf1f7; }
 .history-mistake { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.history-excerpt mark { color: var(--tone); background: transparent; }
 .history-errors p { margin: 3px 0 0; white-space: pre-wrap; }
 .backup { margin-top: 15px; color: #516482; font-size: .82rem; }
 .backup p { margin: 0; }

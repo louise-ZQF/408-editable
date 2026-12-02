@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Close } from '@element-plus/icons-vue'
-import { noteLimit, parseMistakes, type Mistake, type ReviewQuestion, type RoundScope } from './records'
+import RewriteExcerptInput from './RewriteExcerptInput.vue'
+import { mergeExcerpts, noteLimit, parseMistakes, type Mistake, type ReviewQuestion, type RoundScope } from './records'
 
 const props = defineProps<{
   year: number
@@ -25,11 +26,14 @@ const batch = ref('')
 const batchError = ref('')
 const batchStatus = ref('')
 const confirmed = ref(false)
+const excerptErrors = ref(new Map<string, string>())
 const pasteInstructions = `请按我给出的 408 真题年份和刷题轮次，整理这一轮错题。只列这一轮实际做过且做错的题。
-输出两行纯文本，用题号和括号里的小问编号，不添加答案或解析。
+用纯文本写题号和括号里的小问编号。确实知道错在哪句话时，可以附上对应的小问编号和题干原文，每段原文单独写一行。
 示例（请换成实际题号）：
 选择：8、19
 大题：44(2)、46(1)(3)
+原文：44(2)「哪几位是 TLB 组号？」
+没有小问编号时，格式改为 原文：44「题干原文」。
 某一类全对时，在该行写「无」。只有整道大题没全对、又不清楚具体错在哪一问时，才只写大题题号。整轮全对时可写「本轮全对」。
 网页录入时，先选择年份和本轮做过的范围，再将题号粘贴到「批量粘贴错题」。只有确认该范围内所有题都批改完毕后，才勾选并保存本轮。`
 
@@ -55,6 +59,7 @@ function setScope(next: RoundScope) {
 
 function toggle(number: number, part?: number) {
   const previous = errors.value.get(number)
+  if (part !== undefined) excerptErrors.value.delete(`${number}.${part}`)
   if (part === undefined) {
     if (previous && !previous.parts.length) errors.value.delete(number)
     else errors.value.set(number, { number, parts: [], note: previous?.note ?? '' })
@@ -62,8 +67,37 @@ function toggle(number: number, part?: number) {
   }
   const parts = previous?.parts ?? []
   const next = parts.includes(part) ? parts.filter((value) => value !== part) : [...parts, part].sort((a, b) => a - b)
-  if (next.length) errors.value.set(number, { number, parts: next, note: previous?.note ?? '' })
+  if (next.length) errors.value.set(number, {
+    number, parts: next, note: previous?.note ?? '',
+    excerpts: previous?.excerpts?.filter((excerpt) => !excerpt.part || next.includes(excerpt.part)),
+  })
   else errors.value.delete(number)
+}
+
+function excerptSources(question: ReviewQuestion) {
+  const mistake = errors.value.get(question.exam.number)
+  if (!mistake) return []
+  if (!mistake.parts.length) return question.stem ? [{ number: 0, text: question.stem }] : []
+  const sources = question.parts.filter(({ number }) => mistake.parts.includes(number))
+  if (mistake.excerpts?.some(({ part }) => part === 0)) {
+    sources.unshift({ number: 0, text: question.stem })
+  }
+  return sources
+}
+
+function editExcerpt(number: number, part: number, text: string, remove = false) {
+  const mistake = errors.value.get(number)
+  if (!mistake) return
+  const key = `${number}.${part}`
+  excerptErrors.value.delete(key)
+  const current = mistake.excerpts ?? []
+  try {
+    mistake.excerpts = remove
+      ? current.filter((excerpt) => excerpt.part !== part || excerpt.text !== text)
+      : mergeExcerpts(current, [{ part, text }])
+  } catch (error) {
+    excerptErrors.value.set(key, error instanceof Error ? error.message : '标记失败。')
+  }
 }
 
 function applyBatch() {
@@ -76,11 +110,14 @@ function applyBatch() {
       batchStatus.value = '这段内容没有标记错题。全对时可以确认批改范围后保存。'
       return
     }
+    const next = new Map(errors.value)
     for (const mistake of parsed) {
-      const previous = errors.value.get(mistake.number)
+      const previous = next.get(mistake.number)
       const parts = [...new Set([...(previous?.parts ?? []), ...mistake.parts])].sort((a, b) => a - b)
-      errors.value.set(mistake.number, { ...mistake, parts, note: previous?.note ?? '' })
+      const excerpts = mergeExcerpts(previous?.excerpts ?? [], mistake.excerpts ?? [])
+      next.set(mistake.number, { ...mistake, parts, excerpts, note: previous?.note ?? '' })
     }
+    errors.value = next
     batch.value = ''
     batchStatus.value = `已标记 ${parsed.length} 道题，可以在下方核对。`
   } catch (error) {
@@ -137,10 +174,10 @@ function save() {
 
         <details class="batch">
           <summary>批量粘贴错题</summary>
-          <label for="rewrite-batch">粘贴本轮题号，选择题填题号，大题用括号写错的小问。</label>
+          <label for="rewrite-batch">粘贴本轮错题。大题可用括号写错的小问，并另起一行写「原文」标记。</label>
           <textarea
             id="rewrite-batch" v-model="batch" rows="3"
-            placeholder="选择：8、19&#10;大题：44(2)、46(1)(3)"
+            placeholder="选择：8、19&#10;大题：44(2)、46(1)(3)&#10;原文：44(2)「哪几位是 TLB 组号？」"
             @input="batchError = ''; batchStatus = ''"
           />
           <div class="batch-actions">
@@ -170,21 +207,31 @@ function save() {
 
         <fieldset v-if="essays.length" class="essays">
           <legend>大题 <span>点错的小问</span></legend>
-          <div v-for="{ exam, parts } in essays" :key="exam.id" class="essay">
-            <div class="essay-label"><strong>第 {{ exam.number }} 题</strong><span v-if="exam.chapterName">{{ exam.chapterName }}</span></div>
+          <div v-for="question in essays" :key="question.exam.id" class="essay">
+            <div class="essay-label"><strong>第 {{ question.exam.number }} 题</strong><span v-if="question.exam.chapterName">{{ question.exam.chapterName }}</span></div>
             <div class="essay-buttons">
               <button
-                v-for="part in parts" :key="part.number" type="button"
-                :aria-label="`第 ${exam.number} 题第 ${part.number} 问`"
-                :aria-pressed="errors.get(exam.number)?.parts.includes(part.number) ?? false"
-                @click="toggle(exam.number, part.number)"
+                v-for="part in question.parts" :key="part.number" type="button"
+                :aria-label="`第 ${question.exam.number} 题第 ${part.number} 问`"
+                :aria-pressed="errors.get(question.exam.number)?.parts.includes(part.number) ?? false"
+                @click="toggle(question.exam.number, part.number)"
               >({{ part.number }})</button>
               <button
                 type="button" class="whole"
-                :aria-label="`第 ${exam.number} 题整题未全对`"
-                :aria-pressed="errors.has(exam.number) && !errors.get(exam.number)?.parts.length"
-                @click="toggle(exam.number)"
-              >{{ parts.length ? '整题未细分' : '整题未全对' }}</button>
+                :aria-label="`第 ${question.exam.number} 题整题未全对`"
+                :aria-pressed="errors.has(question.exam.number) && !errors.get(question.exam.number)?.parts.length"
+                @click="toggle(question.exam.number)"
+              >{{ question.parts.length ? '整题未细分' : '整题未全对' }}</button>
+            </div>
+            <div v-if="errors.has(question.exam.number)" class="excerpt-editors">
+              <RewriteExcerptInput
+                v-for="part in excerptSources(question)"
+                :key="part.number" :question-number="question.exam.number" :part="part"
+                :excerpts="errors.get(question.exam.number)?.excerpts?.filter((excerpt) => excerpt.part === part.number).map(({ text }) => text) ?? []"
+                :error="excerptErrors.get(`${question.exam.number}.${part.number}`)"
+                @add="editExcerpt(question.exam.number, part.number, $event)"
+                @remove="editExcerpt(question.exam.number, part.number, $event, true)"
+              />
             </div>
           </div>
         </fieldset>
@@ -250,9 +297,10 @@ textarea { display: block; width: 100%; margin: 5px 0 8px; padding: 8px 10px; bo
 .choice-grid button, .essay-buttons button { min-width: 44px; min-height: 44px; padding-inline: 6px; border: 1px solid #d6e2ef; border-radius: 8px; background: white; color: #234668; font-variant-numeric: tabular-nums; }
 .choice-grid button:hover, .essay-buttons button:hover { border-color: #7597c3; background: #f1f6ff; }
 .choice-grid button[aria-pressed="true"], .essay-buttons button[aria-pressed="true"] { border-color: #c95d69; color: #a11d33; background: #fff0f2; font-weight: 700; }
-.essay { justify-content: flex-start; align-items: flex-start; margin-bottom: 7px; padding-top: 7px; border-top: 1px solid #e8edf4; }
+.essay { display: grid; grid-template-columns: 116px minmax(0, 1fr); align-items: start; margin-bottom: 7px; padding-top: 7px; border-top: 1px solid #e8edf4; }
 .essay-label { display: grid; width: 116px; flex: none; }
 .essay-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.excerpt-editors { display: grid; grid-column: 2; gap: 5px; min-width: 0; }
 .essay-buttons .whole { padding-inline: 10px; font-size: .8rem; }
 .note-list { margin-bottom: 0; }
 .error { margin: 6px 0; color: #a11d33; font-size: .9rem; }
@@ -260,7 +308,8 @@ textarea { display: block; width: 100%; margin: 5px 0 8px; padding: 8px 10px; bo
 @media (max-width: 520px) {
   .round-dialog { width: calc(100% - 16px); border-radius: 13px; }
   .dialog-header, .dialog-body, .dialog-footer { padding: 12px 13px; }
-  .essay { display: block; }
+  .essay { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .excerpt-editors { grid-column: 1; }
   .essay-label { display: flex; align-items: baseline; gap: 8px; width: auto; margin-bottom: 6px; }
 }
 </style>

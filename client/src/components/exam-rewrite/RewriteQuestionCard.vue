@@ -1,9 +1,22 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { ArrowDown } from '@element-plus/icons-vue'
+import type { ExamTextHighlight } from '@/components/exams-page/examTextHighlights'
 import ExamMarkdown from '@/components/exams-page/ExamMarkdown.vue'
 import { mistakeTone, type ReviewMistake, type ReviewQuestion } from './records'
 
-defineProps<{ mistake: ReviewMistake; question?: ReviewQuestion; expanded?: boolean }>()
+const props = defineProps<{ mistake: ReviewMistake; question?: ReviewQuestion; expanded?: boolean }>()
+
+const partHighlights = computed(() => {
+  const byPart = new Map<number, ExamTextHighlight[]>()
+  const excerpts = [...props.mistake.markedExcerpts].sort((a, b) => a.times - b.times)
+  for (const { part, text, times } of excerpts) {
+    const marks = byPart.get(part) ?? []
+    marks.push({ text, tone: mistakeTone(times) ?? 'first' })
+    byPart.set(part, marks)
+  }
+  return byPart
+})
 </script>
 
 <template>
@@ -22,23 +35,21 @@ defineProps<{ mistake: ReviewMistake; question?: ReviewQuestion; expanded?: bool
     </summary>
     <div class="question-content">
       <template v-if="question">
-        <ExamMarkdown v-if="question.stem" :source="question.stem" />
+        <div class="question-stem">
+          <ExamMarkdown v-if="question.stem" :source="question.stem" :highlights="partHighlights.get(0)" />
+          <ExamMarkdown
+            v-for="part in question.parts" :key="part.number" :source="part.text"
+            :data-question-part="part.number" class="stem-part"
+            :highlights="partHighlights.get(part.number)"
+            :data-rewrite-tone="partHighlights.has(part.number) ? undefined : mistakeTone(mistake.partTimes[part.number] ?? 0)"
+          />
+        </div>
         <ol v-if="question.exam.options.length" class="options">
           <li v-for="option in question.exam.options" :key="option.key">
             <strong>{{ option.key }}.</strong> <ExamMarkdown :source="option.text" inline />
           </li>
         </ol>
-        <div
-          v-for="part in question.parts" :key="part.number" class="part"
-          :data-rewrite-tone="mistakeTone(mistake.partTimes[part.number] ?? 0)"
-        >
-          <div class="part-title">
-            <strong>第 {{ part.number }} 问</strong>
-            <span v-if="mistake.partTimes[part.number]" class="mark">错 {{ mistake.partTimes[part.number] }} 次</span>
-          </div>
-          <ExamMarkdown :source="part.text" />
-        </div>
-        <p v-if="question.exam.questionType === 'comprehensive' && !mistake.parts.length" class="whole-note">本轮整题未全对，未标具体小问。</p>
+        <p v-if="question.exam.questionType === 'comprehensive' && !mistake.parts.length && !mistake.markedExcerpts.length" class="whole-note">本轮整题未全对，未标具体小问。</p>
       </template>
       <p v-else>题库目前没有这道题的题干，原有错题记录仍可查看。</p>
       <p v-if="mistake.note" class="question-note"><strong>最近错因</strong>{{ mistake.note }}</p>
@@ -65,14 +76,13 @@ summary:focus-visible { outline: 2px solid #315ca5; outline-offset: 2px; border-
 .arrow { width: 15px; height: 15px; flex: none; color: #526787; }
 .question-card[open] > summary .arrow { transform: rotate(180deg); }
 .question-content { display: grid; min-width: 0; gap: 12px; padding: 14px; border-top: 1px solid #e4ebf5; }
-.question-content > :deep(.code-lined-markdown), .part :deep(.code-lined-markdown) { overflow-x: auto; font-size: 1rem; line-height: 1.8; }
+.question-stem { display: grid; min-width: 0; gap: 11px; }
+.question-stem :deep(.code-lined-markdown) { overflow-x: auto; font-size: 1rem; line-height: 1.8; }
 .options { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
 .options li { display: flex; gap: 7px; }
 .options strong { padding-top: 4px; }
-.part { min-width: 0; padding: 10px 12px; border-left: 3px solid #e0e8f3; border-radius: 6px; }
-.part[data-rewrite-tone] { border-color: var(--tone-outline); color: var(--tone); background: var(--tone-bg); }
-.part[data-rewrite-tone] :deep(.code-lined-markdown), .part[data-rewrite-tone] :deep(.code-lined-markdown strong) { color: inherit; }
-.part-title { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 4px; font-size: .9rem; }
+.question-stem :deep(mark[data-rewrite-tone]) { color: var(--tone); background: transparent; }
+.stem-part[data-rewrite-tone], .stem-part[data-rewrite-tone] :deep(*) { color: var(--tone); }
 .question-note, .whole-note { margin: 0; color: #49617f; font-size: .9rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 .question-note { padding: 10px 12px; border-radius: 8px; background: #f4f7fc; }
 .question-note strong { display: block; margin-bottom: 3px; color: #25477a; }

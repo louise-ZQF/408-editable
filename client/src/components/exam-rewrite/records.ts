@@ -1,6 +1,8 @@
 import type { Exam } from '@/types'
+import { containsExamExcerpt, normalizeExamExcerpt } from '@/components/exams-page/examTextHighlights'
 
-export type Mistake = { number: number; parts: number[]; note: string }
+export type MistakeExcerpt = { part: number; text: string }
+export type Mistake = { number: number; parts: number[]; note: string; excerpts?: MistakeExcerpt[] }
 export type RoundScope = 'paper' | 'remaining'
 export type RewriteRound = {
   id: string
@@ -16,17 +18,23 @@ export type ReviewQuestion = {
   stem: string
   parts: Array<{ number: number; text: string }>
 }
-export type ReviewMistake = Mistake & { times: number; partTimes: Record<number, number> }
+export type ReviewMistake = Mistake & {
+  times: number
+  partTimes: Record<number, number>
+  markedExcerpts: Array<MistakeExcerpt & { times: number }>
+}
 
 export const storageKey = '408-exam-rewrite-v1'
 export const noteLimit = 800
+export const excerptLimit = 240
+const maxExcerpts = 12
 
 export function reviewQuestion(exam: Exam): ReviewQuestion {
   const question: ReviewQuestion = { exam, stem: exam.stem, parts: [] }
   if (exam.questionType === 'choice') return question
 
   // 以原题中的编号切分，保留共用题干、图表和小问原文。
-  const starts: Array<{ number: number; line: number; prefix: number }> = []
+  const starts: Array<{ number: number; line: number }> = []
   const lines = exam.stem.split('\n')
   let fence: string | undefined
   lines.forEach((line, index) => {
@@ -38,14 +46,14 @@ export function reviewQuestion(exam: Exam): ReviewQuestion {
     }
     if (fence) return
     const prefix = /^ {0,3}[（(]([1-9]\d?)[）)][ \t]*/.exec(line)
-    if (prefix) starts.push({ number: Number(prefix[1]), line: index, prefix: prefix[0].length })
+    if (prefix) starts.push({ number: Number(prefix[1]), line: index })
   })
   if (!starts.length || starts.some((start, index) => start.number !== index + 1)) return question
 
   question.stem = lines.slice(0, starts[0].line).join('\n').trim()
   question.parts = starts.map((start, index) => ({
     number: start.number,
-    text: [lines[start.line].slice(start.prefix), ...lines.slice(start.line + 1, starts[index + 1]?.line)].join('\n').trim(),
+    text: lines.slice(start.line, starts[index + 1]?.line).join('\n').trim(),
   }))
   return question
 }
@@ -54,6 +62,7 @@ export function buildReview(rounds: RewriteRound[]) {
   const pending = new Map<number, ReviewMistake>()
   const wrongCounts = new Map<number, number>()
   const partCounts = new Map<string, number>()
+  const excerptCounts = new Map<string, number>()
   const history = rounds.map((round) => {
     const wrong = new Set(round.mistakes.map(({ number }) => number))
     let fixed = 0
@@ -71,7 +80,13 @@ export function buildReview(rounds: RewriteRound[]) {
         partCounts.set(key, count)
         partTimes[part] = count
       }
-      const tagged = { ...mistake, times, partTimes }
+      const markedExcerpts = (mistake.excerpts ?? []).map((excerpt) => {
+        const key = `${number}.${excerpt.part}:${normalizeExamExcerpt(excerpt.text)}`
+        const occurrences = (excerptCounts.get(key) ?? 0) + 1
+        excerptCounts.set(key, occurrences)
+        return { ...excerpt, times: occurrences }
+      })
+      const tagged = { ...mistake, times, partTimes, markedExcerpts }
       pending.set(number, tagged)
       return tagged
     })
@@ -83,10 +98,28 @@ export function buildReview(rounds: RewriteRound[]) {
   }
 }
 
+export function mergeExcerpts(current: MistakeExcerpt[], incoming: MistakeExcerpt[]) {
+  const unique = new Map<string, MistakeExcerpt>()
+  for (const excerpt of [...current, ...incoming]) {
+    unique.set(`${excerpt.part}:${normalizeExamExcerpt(excerpt.text)}`, excerpt)
+  }
+  if (unique.size > maxExcerpts) throw new Error(`每道大题最多标记 ${maxExcerpts} 段原文。`)
+  return [...unique.values()]
+}
+
+export function verifyExcerpt(source: string, excerpt: string) {
+  const text = excerpt.trim()
+  if (!text || text.length > excerptLimit) throw new Error(`请选择或粘贴 1–${excerptLimit} 字的题干原文。`)
+  if (!containsExamExcerpt(source, text)) throw new Error('这段文字没有在对应小问的题干中找到，请直接选取或复制原文。')
+  return text
+}
+
 export function parseMistakes(input: string, questions: ReviewQuestion[]): Mistake[] {
   const byNumber = new Map(questions.map((question) => [question.exam.number, question]))
-  const tokens = input.normalize('NFKC')
-    .split(/\r?\n/)
+  const lines = input.split(/\r?\n/)
+  const isExcerptLine = (line: string) => /^\s*原文\s*[:：]/.test(line)
+  const tokens = lines.filter((line) => !isExcerptLine(line))
+    .map((line) => line.normalize('NFKC'))
     .map((line) => line.replace(/^\s*(?:选择题?|大题|综合题|错题)\s*:/, '').trim())
     .filter((line) => !/^(?:无(?:错题)?|全对|本轮全对)$/.test(line))
     .join('\n')
@@ -107,6 +140,24 @@ export function parseMistakes(input: string, questions: ReviewQuestion[]): Mista
     }
     const previous = mistakes.get(number)?.parts ?? []
     mistakes.set(number, { number, parts: [...new Set([...previous, ...parts])].sort((a, b) => a - b), note: '' })
+  }
+  for (const line of lines.filter(isExcerptLine)) {
+    const match = /^\s*原文\s*[:：]\s*(\d+)\s*(?:[（(](\d+)[）)])?\s*「(.+)」\s*$/.exec(line)
+    if (!match) throw new Error('原文标记请单独写一行，例如：原文：44(2)「哪几位是 TLB 组号？」')
+    const number = Number(match[1])
+    const partNumber = match[2] === undefined ? 0 : Number(match[2])
+    const question = byNumber.get(number)
+    if (!question) throw new Error(`第 ${number} 题不在本轮批改范围内。`)
+    const source = partNumber === 0 ? question.stem : question.parts.find(({ number }) => number === partNumber)?.text
+    if (question.exam.questionType !== 'comprehensive' || source === undefined) {
+      throw new Error(`第 ${number} 题的小问编号有误，请核对原题。`)
+    }
+
+    const text = verifyExcerpt(source, match[3])
+    const previous = mistakes.get(number)
+    const parts = [...new Set([...(previous?.parts ?? []), partNumber])].filter(Boolean).sort((a, b) => a - b)
+    const excerpts = mergeExcerpts(previous?.excerpts ?? [], [{ part: partNumber, text }])
+    mistakes.set(number, { number, parts, excerpts, note: '' })
   }
   return [...mistakes.values()].sort((a, b) => a.number - b.number)
 }
@@ -137,6 +188,14 @@ function isRound(value: unknown): value is RewriteRound {
     if (!isObject(mistake) || typeof mistake.number !== 'number' || !checked.includes(mistake.number) ||
         seen.has(mistake.number) || !isNumberList(mistake.parts, true) ||
         typeof mistake.note !== 'string' || mistake.note.length > noteLimit) return false
+    const { parts, excerpts } = mistake
+    if (excerpts !== undefined) {
+      if (!Array.isArray(excerpts) || excerpts.length > maxExcerpts || !excerpts.every((excerpt: unknown) =>
+        isObject(excerpt) && typeof excerpt.part === 'number' && (excerpt.part === 0 || parts.includes(excerpt.part)) &&
+        typeof excerpt.text === 'string' && Boolean(normalizeExamExcerpt(excerpt.text)) &&
+        excerpt.text.length <= excerptLimit)) return false
+      if (new Set(excerpts.map(({ part, text }) => `${part}:${normalizeExamExcerpt(text)}`)).size !== excerpts.length) return false
+    }
     seen.add(mistake.number)
     return true
   })
