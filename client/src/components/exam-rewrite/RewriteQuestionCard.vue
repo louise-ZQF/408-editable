@@ -22,32 +22,31 @@ const partHighlights = computed(() => {
 
 <template>
   <article :id="`rewrite-question-${mistake.number}`" class="question-card" :aria-labelledby="`rewrite-title-${mistake.number}`" tabindex="-1">
-    <header class="question-meta">
-      <h4 :id="`rewrite-title-${mistake.number}`" class="question-index" :aria-label="`第 ${mistake.number} 题`">{{ mistake.number }}</h4>
-      <span v-if="question?.exam.chapterName" class="question-topic">{{ question.exam.chapterName }}</span>
-      <span class="question-mark" :data-rewrite-tone="mistakeTone(mistake.times)">错 {{ mistake.times }} 次</span>
-    </header>
+    <h4 :id="`rewrite-title-${mistake.number}`" class="question-index" :aria-label="`第 ${mistake.number} 题`">{{ mistake.number }}.</h4>
     <div class="question-content">
       <template v-if="question">
         <div class="question-stem">
-          <ExamMarkdown v-if="question.stem" :source="question.stem" :highlights="partHighlights.get(0)" />
+          <ExamMarkdown
+            v-if="question.stem" :source="question.stem" :highlights="partHighlights.get(0)"
+            :paper="{ score: question.exam.questionType === 'comprehensive' ? question.exam.score : undefined }"
+          />
           <ExamMarkdown
             v-for="part in question.parts" :key="part.number" :source="part.text"
-            :data-question-part="part.number" class="stem-part"
+            :data-question-part="part.number" class="stem-part" :paper="{ numbered: true }"
             :highlights="partHighlights.get(part.number)"
             :data-rewrite-tone="partHighlights.has(part.number) ? undefined : mistakeTone(mistake.partTimes[part.number] ?? 0)"
           />
         </div>
         <ol v-if="question.exam.options.length" class="options">
           <li v-for="option in question.exam.options" :key="option.key">
-            <strong>{{ option.key }}.</strong> <ExamMarkdown :source="option.text" inline />
+            <span class="option-key">{{ option.key }}.</span> <ExamMarkdown :source="option.text" inline paper />
           </li>
         </ol>
         <p v-if="question.exam.questionType === 'comprehensive' && !mistake.parts.length && !mistake.markedExcerpts.length" class="whole-note">本轮整题未全对，未标具体小问。</p>
       </template>
       <p v-else>题库目前没有这道题的题干，原有错题记录仍可查看。</p>
     </div>
-    <div v-if="mistake.note || question?.exam.answer || question?.exam.explanation || mistake.parts.length" class="question-actions">
+    <div class="question-actions">
       <button
         v-if="mistake.note" type="button" :aria-expanded="openPanel === 'note'"
         :aria-controls="`rewrite-note-${mistake.number}`"
@@ -63,6 +62,7 @@ const partHighlights = computed(() => {
           第 {{ part }} 问 · 错 {{ mistake.partTimes[part] }} 次
         </span>
       </div>
+      <span class="question-mark" :data-rewrite-tone="mistakeTone(mistake.times)">错 {{ mistake.times }} 次</span>
     </div>
     <p v-if="mistake.note && openPanel === 'note'" :id="`rewrite-note-${mistake.number}`" class="question-note">{{ mistake.note }}</p>
     <div v-if="question && openPanel === 'answer'" :id="`rewrite-answer-${mistake.number}`" class="solution">
@@ -73,38 +73,64 @@ const partHighlights = computed(() => {
 </template>
 
 <style scoped>
-.question-card { min-width: 0; scroll-margin-top: 81px; padding: 18px 24px 8px; border: 1px solid var(--rewrite-line); border-radius: 12px; background: white; color: var(--rewrite-ink); box-shadow: 0 1px 2px #26342608; }
-.question-card:focus-visible { outline: 2px solid var(--rewrite-accent); outline-offset: 2px; }
-.question-meta { display: flex; align-items: center; gap: 10px; min-height: 38px; }
-.question-index { display: grid; min-width: 36px; height: 34px; flex: none; place-items: center; margin: 0; padding-inline: 4px; border-radius: 6px; background: var(--rewrite-surface); color: var(--rewrite-accent-dark); font-size: .88rem; font-weight: 680; font-variant-numeric: tabular-nums; }
-.question-topic { min-width: 0; color: var(--rewrite-muted); font-size: .84rem; }
-.question-mark { flex: none; margin-left: auto; color: var(--tone); font-size: .82rem; font-weight: 650; }
-.question-content { display: grid; min-width: 0; gap: 14px; margin: 15px 0 16px; }
-.question-stem { display: grid; min-width: 0; gap: 10px; }
-.question-stem :deep(.code-lined-markdown), .solution :deep(.code-lined-markdown) { min-width: 0; overflow-x: auto; color: var(--rewrite-ink); font-size: 1.1rem; line-height: 1.8; }
+.question-card {
+  --exam-paper-font: "Times New Roman", "Songti SC", SimSun, "Noto Serif CJK SC", "Source Han Serif SC", serif;
+  display: grid;
+  grid-template-columns: 2.1rem minmax(0, 1fr);
+  align-items: start;
+  min-width: 0;
+  scroll-margin-top: 81px;
+  padding: 13px 0 5px;
+  border-bottom: 1px solid var(--rewrite-line);
+  color: var(--rewrite-ink);
+  background: white;
+}
+.question-card:focus-visible { outline: 2px solid var(--rewrite-accent); outline-offset: 4px; }
+.question-index { margin: 0; font: 700 1.1rem / 1.65 var(--exam-paper-font); font-variant-numeric: tabular-nums; }
+.question-content { display: grid; min-width: 0; gap: 5px; }
+.question-stem { display: grid; min-width: 0; gap: 4px; }
+.question-stem :deep(.code-lined-markdown),
+.options :deep(.code-lined-markdown) {
+  min-width: 0;
+  overflow-x: auto;
+  font: 400 1.1rem / 1.65 var(--exam-paper-font);
+  overflow-wrap: break-word;
+  color: var(--rewrite-ink);
+}
+.question-stem :deep(.code-lined-markdown > * + *) { margin-block-start: 5px; }
+.question-stem :deep(img) { margin-block: .6em; }
 .question-stem :deep(mark[data-rewrite-tone]) { color: var(--tone); background: transparent; }
 .question-stem .stem-part[data-rewrite-tone], .stem-part[data-rewrite-tone] :deep(*) { color: var(--tone); }
-.options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 12px; margin: 0; padding: 0; list-style: none; overflow-wrap: anywhere; }
-.options li { display: flex; align-items: baseline; min-width: 0; min-height: 44px; gap: 8px; padding: 7px 12px; border: 1px solid var(--rewrite-line); border-radius: 7px; }
-.options strong { flex: none; color: var(--rewrite-muted); font-size: .85rem; }
-.options :deep(.code-lined-markdown) { min-width: 0; color: var(--rewrite-ink); font-size: 1rem; line-height: 1.65; }
-.question-note, .whole-note { margin: 0; color: var(--rewrite-muted); font-size: .9rem; overflow-wrap: anywhere; white-space: pre-wrap; }
-.question-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 11px; min-height: 46px; border-top: 1px solid var(--rewrite-line); }
-.question-actions button { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 6px; border-radius: 5px; color: var(--rewrite-ink); font-size: .85rem; font-weight: 630; cursor: pointer; }
+.stem-part :deep(p:first-child:has(> .paper-subquestion-number)) { --subquestion-indent: 1.7em; padding-inline-start: var(--subquestion-indent); }
+.stem-part :deep(p:first-child:has(> .paper-subquestion-number--wide)) { --subquestion-indent: 2.55em; }
+.stem-part :deep(.paper-subquestion-number) { display: inline-block; width: var(--subquestion-indent); margin-inline-start: calc(-1 * var(--subquestion-indent)); white-space: nowrap; }
+.question-stem :deep(table) { border-radius: 0; font: inherit; }
+.question-stem :deep(th), .question-stem :deep(td) { padding: .15em .45em; }
+.question-stem :deep(th) { background: white; }
+.options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 2px 18px; margin: 1px 0 0; padding: 0; list-style: none; }
+.options li { display: flex; align-items: baseline; min-width: 0; gap: 6px; }
+.option-key { flex: none; font: 700 1rem / 1.65 var(--exam-paper-font); }
+.options :deep(.code-lined-markdown) { overflow: visible; }
+.question-note, .whole-note { margin: 0; color: var(--rewrite-muted); font-size: .86rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+.question-actions, .question-note, .solution { grid-column: 2; min-width: 0; }
+.question-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 9px; min-height: 44px; margin-top: 1px; color: var(--rewrite-muted); }
+.question-actions button { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 6px 0 0; border-radius: 5px; font-size: .81rem; font-weight: 550; cursor: pointer; }
 .question-actions button:focus-visible { outline: 2px solid var(--rewrite-accent); outline-offset: 2px; }
-.question-actions button:hover, .question-actions button[aria-expanded="true"] { color: var(--rewrite-accent-dark); background: var(--rewrite-surface); }
-.question-actions svg { width: 15px; height: 15px; flex: none; }
+.question-actions button:hover, .question-actions button[aria-expanded="true"] { color: var(--rewrite-accent-dark); }
+.question-actions svg { width: 14px; height: 14px; flex: none; }
 .parts-preview { display: flex; flex-wrap: wrap; gap: 4px 9px; margin-left: auto; }
-.parts-preview span { color: var(--tone); font-size: .76rem; }
-.question-note, .solution { min-width: 0; padding: 10px 0 12px; border-top: 1px solid var(--rewrite-line); }
+.parts-preview span, .question-mark { color: var(--tone); font-size: .76rem; }
+.question-mark { flex: none; margin-left: auto; }
+.parts-preview + .question-mark { margin-left: 0; }
+.question-note, .solution { padding: 6px 0 11px; border-top: 1px solid var(--rewrite-line); }
 .solution { display: grid; gap: 8px; }
+.solution :deep(.code-lined-markdown) { min-width: 0; overflow-x: auto; color: var(--rewrite-ink); font-size: 1rem; line-height: 1.7; }
 @media (max-width: 600px) {
-  .question-card { scroll-margin-top: 73px; padding: 12px 15px 6px; }
-  .question-index { min-width: 30px; }
-  .question-meta { gap: 7px; }
-  .question-content { margin: 10px 0 12px; }
-  .question-stem :deep(.code-lined-markdown), .solution :deep(.code-lined-markdown) { font-size: 1rem; }
+  .question-card { grid-template-columns: 1.65rem minmax(0, 1fr); scroll-margin-top: 70px; padding-top: 11px; }
+  .question-index, .question-stem :deep(.code-lined-markdown), .options :deep(.code-lined-markdown) { font-size: 1rem; }
   .options { grid-template-columns: minmax(0, 1fr); }
   .question-actions { gap: 0 5px; }
+  .parts-preview { margin-left: 0; }
+  .parts-preview + .question-mark { margin-left: auto; }
 }
 </style>

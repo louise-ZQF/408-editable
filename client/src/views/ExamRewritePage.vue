@@ -413,7 +413,7 @@ progress { display: block; width: 100%; height: 3px; appearance: none; border: 0
 progress::-webkit-progress-bar { background: var(--rewrite-line); }
 progress::-webkit-progress-value { background: var(--rewrite-accent-dark); }
 progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
-.rewrite-shell { width: min(1016px, calc(100% - 48px)); margin-inline: auto; padding: 24px 0 62px; }
+.rewrite-shell { width: min(780px, calc(100% - 56px)); margin-inline: auto; padding: 24px 0 62px; }
 .paper-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 16px; margin-bottom: 6px; }
 .paper-heading h1 { margin: 0; font-size: clamp(1.22rem, 2.15vw, 1.52rem); line-height: 1.4; font-weight: 690; letter-spacing: -.025em; }
 .paper-progress { color: var(--rewrite-muted); font-size: .82rem; white-space: nowrap; }
@@ -437,8 +437,8 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 .rewrite-page :deep([data-rewrite-tone="third"]) { --tone: #8a3d08; --tone-bg: #fff3e6; --tone-outline: #e6b77d; }
 .rewrite-page :deep([data-rewrite-tone="repeated"]) { --tone: #841347; --tone-bg: #fcecf5; --tone-outline: #e4a5c4; }
 .mark { display: inline; width: fit-content; color: var(--tone); font-size: .78rem; }
-.question-group { display: grid; gap: 14px; margin-bottom: 23px; }
-.question-group h3 { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 -3px; color: var(--rewrite-muted); font-size: .88rem; font-weight: 650; }
+.question-group { display: grid; gap: 0; margin-bottom: 24px; }
+.question-group h3 { display: flex; align-items: baseline; justify-content: space-between; margin: 0; padding-bottom: 6px; border-bottom: 1px solid var(--rewrite-line); color: var(--rewrite-muted); font-size: .88rem; font-weight: 650; }
 .question-group h3 span { font-size: .77rem; font-weight: 400; }
 .history-list { border-top: 1px solid var(--rewrite-line); }
 .history-round { border-bottom: 1px solid var(--rewrite-line); }
@@ -469,6 +469,5 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
   .jump-picker svg { display: none; }
   .rewrite-shell { width: calc(100% - 24px); padding-top: 16px; }
   .paper-switch { margin-bottom: 12px; }
-  .question-group { gap: 11px; }
 }
 </style>
