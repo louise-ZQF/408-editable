@@ -11,7 +11,7 @@ import { isNavigating } from '@/router'
 <template>
   <RouterView :key="$route.name === 'knowledge' || $route.name === 'exam-rewrite' ? $route.name : revision" />
   <InlineEditingBar />
-  <EditorShell />
+  <EditorShell :hide-launcher="$route.name === 'exam-rewrite'" />
   <AppFooter v-if="workspace.settings.showFooter" />
 
   <!-- 路由跳转时的全屏 loading：顶部进度条 + 中央转圈 -->

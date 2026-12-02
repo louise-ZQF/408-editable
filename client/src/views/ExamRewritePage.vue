@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowDown, ArrowLeft, CircleCheck, Download, Plus, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowLeft, CircleCheck, Download, List, MoreFilled, Plus, Upload } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getExamManifest, getExamPaper } from '@/services/examRepository'
 import RewriteQuestionCard from '@/components/exam-rewrite/RewriteQuestionCard.vue'
@@ -24,6 +24,8 @@ const saveError = ref('')
 const demo = computed(() => route.query.demo === '1')
 const saving = ref(false)
 const importFile = ref<HTMLInputElement>()
+const toolsMenu = ref<HTMLDetailsElement>()
+const activeSection = ref<'pending' | 'history'>('pending')
 const editor = ref<{
   year: number
   roundNumber: number
@@ -108,13 +110,36 @@ onMounted(() => {
 })
 onBeforeUnmount(() => window.removeEventListener('storage', onStorage))
 
+function jumpToQuestion(event: Event) {
+  const select = event.target as HTMLSelectElement
+  const target = document.getElementById(`rewrite-question-${select.value}`)
+  if (!target) return
+  target.focus({ preventScroll: true })
+  target.scrollIntoView({ block: 'start' })
+  select.value = ''
+}
+
+function closeTools(restoreFocus = false) {
+  if (!toolsMenu.value?.open) return
+  toolsMenu.value.open = false
+  if (restoreFocus) toolsMenu.value.querySelector('summary')?.focus()
+}
+
+function onToolsFocusout(event: FocusEvent) {
+  if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) closeTools()
+}
+
 function selectYear(event: Event) {
   const value = (event.target as HTMLSelectElement).value
+  activeSection.value = 'pending'
+  window.scrollTo({ top: 0 })
   feedback.value = ''
   void router.replace({ query: { year: value } })
 }
 
 function toggleDemo(show: boolean) {
+  activeSection.value = 'pending'
+  window.scrollTo({ top: 0 })
   feedback.value = ''
   void router.replace({ query: { year: route.query.year, demo: show ? '1' : undefined } })
 }
@@ -160,6 +185,7 @@ async function saveRound(scope: RoundScope, checked: number[], mistakes: Mistake
       return mergeRounds(current, [round])
     })
     editor.value = undefined
+    activeSection.value = 'pending'
     feedback.value = `已保存 ${session.year} 年第 ${session.roundNumber} 刷。`
   } catch (error) {
     saveError.value = error instanceof Error && error.message.startsWith('这一年') ? error.message : '写入失败。请检查浏览器存储空间后重试。'
@@ -206,129 +232,128 @@ function mistakeLabel(mistake: Mistake) {
 
 <template>
   <main class="rewrite-page">
-    <header class="rewrite-nav">
+    <header class="rewrite-nav" aria-label="真题重刷工具栏">
       <div class="nav-inner">
-        <RouterLink to="/"><ArrowLeft aria-hidden="true" /> 408 教材首页</RouterLink>
-        <RouterLink :to="{ name: 'exams', query: year ? { year } : {} }">历年真题</RouterLink>
-      </div>
-    </header>
-
-    <div class="rewrite-shell">
-      <section class="rewrite-hero" aria-labelledby="rewrite-heading">
-        <div class="hero-intro">
-          <h1 id="rewrite-heading">真题重刷</h1>
-          <p>每轮只记错题，重做直到全对。</p>
-        </div>
-        <div class="hero-controls">
-          <label for="rewrite-year">试卷年份</label>
-          <select id="rewrite-year" :value="year" :disabled="!years.length" @change="selectYear">
+        <RouterLink
+          :to="{ name: 'exams', query: year ? { year } : {} }"
+          class="nav-icon" aria-label="返回历年真题" title="返回历年真题"
+        ><ArrowLeft aria-hidden="true" /></RouterLink>
+        <label class="year-picker">
+          <span>{{ year ? `${year} 年` : '选择年份' }}</span><ArrowDown aria-hidden="true" />
+          <select aria-label="试卷年份" :value="year" :disabled="!years.length" @change="selectYear">
             <option v-if="!years.length" :value="undefined">选择年份</option>
             <option v-for="available in years" :key="available" :value="available">{{ available }} 年</option>
           </select>
-          <button v-if="!demo" type="button" class="primary" :disabled="!ready || !!storageError" @click="openEditor()">
+        </label>
+        <div class="nav-actions">
+          <label v-if="ready && activeSection === 'pending' && review.pending.length" class="jump-picker">
+            <List aria-hidden="true" /><span>跳题</span>
+            <select aria-label="跳到错题" @change="jumpToQuestion">
+              <option value="">跳题</option>
+              <option v-for="mistake in review.pending" :key="mistake.number" :value="mistake.number">第 {{ mistake.number }} 题</option>
+            </select>
+          </label>
+          <button v-if="!demo" type="button" class="record-button" :disabled="!ready || !!storageError" @click="openEditor()">
             <Plus aria-hidden="true" />{{ yearRounds.length ? `记录第 ${yearRounds.length + 1} 刷` : '记录第一刷' }}
           </button>
-          <button v-else type="button" class="secondary" @click="toggleDemo(false)">返回我的记录</button>
+          <button v-else type="button" class="record-button" @click="toggleDemo(false)">返回我的记录</button>
+          <details ref="toolsMenu" class="rewrite-tools" @focusout="onToolsFocusout" @keydown.esc.stop.prevent="closeTools(true)">
+            <summary class="nav-icon" aria-label="重刷工具" title="重刷工具"><MoreFilled aria-hidden="true" /></summary>
+            <div class="tools-panel">
+              <button v-if="!demo" type="button" :disabled="!rounds.length || !!storageError" @click="exportBackup(); closeTools(true)"><Download aria-hidden="true" />导出备份</button>
+              <button v-if="!demo" type="button" :disabled="!!storageError" @click="importFile?.click(); closeTools(true)"><Upload aria-hidden="true" />导入备份</button>
+              <button v-if="!demo && years.includes(sampleYear)" type="button" @click="toggleDemo(true); closeTools(true)"><List aria-hidden="true" />查看三刷示例</button>
+              <RouterLink to="/"><ArrowLeft aria-hidden="true" />返回 408 教材首页</RouterLink>
+            </div>
+          </details>
+          <input ref="importFile" type="file" accept=".json,application/json" hidden @change="restoreBackup" />
         </div>
-        <div v-if="ready" class="hero-progress">
-          <div class="progress-head">
-            <strong>{{ allCorrect ? '整卷已全对' : '整卷正确进度' }}</strong>
-            <span v-if="yearRounds.length"><b>{{ correctCount }}</b> / {{ questions.length }} 题</span>
-            <span v-else>尚未录入</span>
-          </div>
-          <progress :value="correctCount" :max="questions.length" aria-label="整卷正确题数" />
-        </div>
-      </section>
+      </div>
+      <progress v-if="ready" :value="correctCount" :max="questions.length" aria-label="整卷正确题数" />
+    </header>
 
-      <p v-if="demo" class="notice">2024 年演示 · 以下是模拟的三轮记录，第 42 题原文展示不同小问的标色。</p>
+    <div class="rewrite-shell">
+      <header class="paper-heading">
+        <h1>{{ year ? `${year} 年 408 真题重刷` : '408 真题重刷' }}</h1>
+        <span v-if="ready && yearRounds.length" class="paper-progress">
+          {{ allCorrect ? '整卷已全对' : '已做对' }} <strong>{{ correctCount }} / {{ questions.length }}</strong> 题
+        </span>
+      </header>
+      <div class="paper-switch" role="group" aria-label="重刷视图">
+        <button type="button" :aria-pressed="activeSection === 'pending'" aria-controls="rewrite-pending" @click="activeSection = 'pending'">
+          待重刷<span v-if="yearRounds.length && ready">{{ review.pending.length }}</span>
+        </button>
+        <button type="button" :aria-pressed="activeSection === 'history'" aria-controls="rewrite-history" @click="activeSection = 'history'">
+          刷题记录<span v-if="history.length">{{ history.length }}</span>
+        </button>
+      </div>
+
+      <p v-if="demo" class="notice">三刷示例 · 模拟记录</p>
       <p v-if="storageError" role="alert" class="notice error">{{ storageError }}</p>
       <p v-if="feedback" role="status" class="notice">{{ feedback }}</p>
 
-      <div class="rewrite-columns">
-        <section aria-labelledby="pending-heading" class="pending">
-          <div class="section-head">
-            <h2 id="pending-heading">待重刷</h2>
-            <span v-if="yearRounds.length && ready" class="section-count">{{ review.pending.length }} 道</span>
+      <section v-show="activeSection === 'pending'" id="rewrite-pending" aria-labelledby="pending-heading">
+        <h2 id="pending-heading" class="sr-only">待重刷</h2>
+        <div v-if="loading" class="quiet-state" role="status">正在加载真题…</div>
+        <div v-else-if="loadError" class="quiet-state empty">
+          <p role="alert">{{ loadError }}</p>
+          <button class="text-button" type="button" @click="years.length ? loadPaper() : loadYears()">重试</button>
+        </div>
+        <p v-else-if="!yearRounds.length" class="quiet-state">这张卷还没有刷题记录。</p>
+        <div v-else-if="!review.pending.length" class="quiet-state empty success">
+          <CircleCheck v-if="allCorrect" aria-hidden="true" />
+          <h3>{{ allCorrect ? '这张卷已经全部做对' : '当前已记录的错题都已做对' }}</h3>
+        </div>
+        <template v-else>
+          <div class="legend">
+            <span class="legend-label">累计错次</span>
+            <span v-for="(label, index) in ['错 1 次', '错 2 次', '错 3 次', '错 4 次及以上']" :key="label" class="mark" :data-rewrite-tone="mistakeTone(index + 1)">{{ label }}</span>
           </div>
-          <div v-if="loading" class="panel empty" role="status">正在加载真题…</div>
-          <div v-else-if="loadError" class="panel empty">
-            <p role="alert">{{ loadError }}</p>
-            <button class="secondary" type="button" @click="years.length ? loadPaper() : loadYears()">重试</button>
+          <div v-if="remainingChoices.length" class="question-group">
+            <h3>选择题 <span>{{ remainingChoices.length }} 道</span></h3>
+            <RewriteQuestionCard v-for="mistake in remainingChoices" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)" />
           </div>
-          <div v-else-if="!yearRounds.length" class="panel empty">
-            <h3>这张卷还没有刷题记录</h3>
-            <p>第一刷批改后，点选错题题号或一次粘贴。保存后，这里会留下下一轮要重做的题。</p>
-            <button type="button" class="secondary" :disabled="!years.includes(sampleYear)" @click="toggleDemo(true)">查看三刷示例</button>
+          <div v-if="remainingEssays.length" class="question-group">
+            <h3>大题 <span>{{ remainingEssays.length }} 道</span></h3>
+            <RewriteQuestionCard v-for="mistake in remainingEssays" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)" />
           </div>
-          <div v-else-if="!review.pending.length" class="panel empty success">
-            <CircleCheck v-if="allCorrect" aria-hidden="true" />
-            <h3>{{ allCorrect ? '这张卷已经全部做对' : '当前已记录的错题都已做对' }}</h3>
-            <p>之前的错题和错因可以在刷题记录里回看。</p>
-          </div>
-          <template v-else>
-            <div class="legend">
-              <span class="legend-label">累计错次</span>
-              <span v-for="(label, index) in ['错 1 次', '错 2 次', '错 3 次', '错 4 次及以上']" :key="label" class="mark" :data-rewrite-tone="mistakeTone(index + 1)">{{ label }}</span>
-            </div>
-            <div v-if="remainingChoices.length" class="question-group">
-              <h3>选择题 <span>{{ remainingChoices.length }} 道</span></h3>
-              <RewriteQuestionCard v-for="mistake in remainingChoices" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)" />
-            </div>
-            <div v-if="remainingEssays.length" class="question-group">
-              <h3>大题 <span>{{ remainingEssays.length }} 道</span></h3>
-              <RewriteQuestionCard v-for="mistake in remainingEssays" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)" expanded />
-            </div>
-          </template>
-        </section>
+        </template>
+      </section>
 
-        <section aria-labelledby="history-heading" class="history">
-          <div class="section-head">
-            <h2 id="history-heading">刷题记录</h2>
-            <span v-if="history.length" class="section-count">{{ history.length }} 轮</span>
-          </div>
-          <div v-if="!history.length" class="panel history-empty">每保存一轮，这里就多一条记录。</div>
-          <div v-else class="history-list">
-            <details v-for="item in history" :key="item.round.id" class="panel history-round">
-              <summary>
-                <div class="history-title"><strong>第 {{ item.number }} 刷</strong><span>{{ item.round.scope === 'paper' ? '整卷' : '重刷错题' }} · {{ dateFormatter.format(new Date(item.round.date)) }}</span></div>
-                <div class="history-tally"><b>{{ item.mistakes.length ? `错 ${item.mistakes.length} 道` : '本轮全对' }}</b><span v-if="item.fixed">改对 {{ item.fixed }} 道</span></div>
-                <ArrowDown class="history-arrow" aria-hidden="true" />
-              </summary>
-              <div class="history-body">
-                <ul v-if="item.mistakes.length" class="history-errors">
-                  <li v-for="mistake in item.mistakes" :key="mistake.number">
-                    <div class="history-mistake">
-                      <strong>第 {{ mistake.number }} 题</strong>
-                      <template v-if="mistake.parts.length">
-                        <span v-for="part in mistake.parts" :key="part" class="mark" :data-rewrite-tone="mistakeTone(mistake.partTimes[part])">第 {{ part }} 问 · 错 {{ mistake.partTimes[part] }} 次</span>
-                      </template>
-                      <span v-else class="mark" :data-rewrite-tone="mistakeTone(mistake.times)">{{ mistakeLabel(mistake) }} · 错 {{ mistake.times }} 次</span>
-                    </div>
-                    <p v-for="excerpt in mistake.markedExcerpts" :key="`${excerpt.part}:${excerpt.text}`" class="history-excerpt">
-                      {{ excerpt.part ? `第 ${excerpt.part} 问原文` : '题干原文' }}
-                      <mark :data-rewrite-tone="mistakeTone(excerpt.times)">「{{ excerpt.text }}」</mark>
-                      · 错 {{ excerpt.times }} 次
-                    </p>
-                    <p v-if="mistake.note">{{ mistake.note }}</p>
-                  </li>
-                </ul>
-                <p v-else>本轮批改的 {{ item.round.checked.length }} 道题全部做对。</p>
-                <button v-if="!demo && item.number === history.length" type="button" class="text-button" :disabled="!ready" @click="openEditor(item.round)">编辑本轮</button>
-              </div>
-            </details>
-          </div>
-
-          <div v-if="!demo" class="backup">
-            <p>记录保存在当前浏览器。换设备时，可以导出再导入。</p>
-            <div>
-              <button type="button" class="text-button" :disabled="!rounds.length || !!storageError" @click="exportBackup"><Download aria-hidden="true" />导出备份</button>
-              <button type="button" class="text-button" :disabled="!!storageError" @click="importFile?.click()"><Upload aria-hidden="true" />导入备份</button>
-              <button v-if="yearRounds.length && years.includes(sampleYear)" type="button" class="text-button" @click="toggleDemo(true)">查看三刷示例</button>
+      <section v-show="activeSection === 'history'" id="rewrite-history" aria-labelledby="history-heading">
+        <h2 id="history-heading" class="sr-only">刷题记录</h2>
+        <p v-if="!history.length" class="quiet-state">暂无刷题记录</p>
+        <div v-else class="history-list">
+          <details v-for="item in history" :key="item.round.id" class="history-round">
+            <summary>
+              <div class="history-title"><strong>第 {{ item.number }} 刷</strong><span>{{ item.round.scope === 'paper' ? '整卷' : '重刷错题' }} · {{ dateFormatter.format(new Date(item.round.date)) }}</span></div>
+              <div class="history-tally"><b>{{ item.mistakes.length ? `错 ${item.mistakes.length} 道` : '本轮全对' }}</b><span v-if="item.fixed">改对 {{ item.fixed }} 道</span></div>
+              <ArrowDown class="history-arrow" aria-hidden="true" />
+            </summary>
+            <div class="history-body">
+              <ul v-if="item.mistakes.length" class="history-errors">
+                <li v-for="mistake in item.mistakes" :key="mistake.number">
+                  <div class="history-mistake">
+                    <strong>第 {{ mistake.number }} 题</strong>
+                    <template v-if="mistake.parts.length">
+                      <span v-for="part in mistake.parts" :key="part" class="mark" :data-rewrite-tone="mistakeTone(mistake.partTimes[part])">第 {{ part }} 问 · 错 {{ mistake.partTimes[part] }} 次</span>
+                    </template>
+                    <span v-else class="mark" :data-rewrite-tone="mistakeTone(mistake.times)">{{ mistakeLabel(mistake) }} · 错 {{ mistake.times }} 次</span>
+                  </div>
+                  <p v-for="excerpt in mistake.markedExcerpts" :key="`${excerpt.part}:${excerpt.text}`" class="history-excerpt">
+                    {{ excerpt.part ? `第 ${excerpt.part} 问原文` : '题干原文' }}
+                    <mark :data-rewrite-tone="mistakeTone(excerpt.times)">「{{ excerpt.text }}」</mark>
+                    · 错 {{ excerpt.times }} 次
+                  </p>
+                  <p v-if="mistake.note">{{ mistake.note }}</p>
+                </li>
+              </ul>
+              <p v-else>本轮批改的 {{ item.round.checked.length }} 道题全部做对。</p>
+              <button v-if="!demo && item.number === history.length" type="button" class="text-button" :disabled="!ready" @click="openEditor(item.round)">编辑本轮</button>
             </div>
-            <input ref="importFile" type="file" accept=".json,application/json" hidden @change="restoreBackup" />
-          </div>
-        </section>
-      </div>
+          </details>
+        </div>
+      </section>
     </div>
 
     <RewriteRoundDialog
@@ -341,88 +366,109 @@ function mistakeLabel(mistake: Mistake) {
 </template>
 
 <style scoped>
-.rewrite-page { min-height: 100vh; color: #172c4d; background: #fff; }
-.rewrite-nav { border-bottom: 1px solid #e4ebf5; }
-.nav-inner, .rewrite-shell { width: min(1100px, calc(100% - 40px)); margin-inline: auto; }
-.nav-inner { display: flex; align-items: center; justify-content: space-between; min-height: 58px; }
-.nav-inner a, .text-button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; color: #315583; font-size: .9rem; font-weight: 650; }
-.nav-inner a:hover, .text-button:hover:enabled { color: #173e8c; text-decoration: underline; text-underline-offset: 4px; }
-.nav-inner svg, .text-button svg, .primary svg { width: 16px; height: 16px; flex: none; }
-.rewrite-shell { padding-block: 30px 64px; }
-.rewrite-hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 25px; padding: 27px 30px 23px; border: 1px solid #dfe8f5; border-radius: 19px; background: radial-gradient(ellipse at 100% 0%, #eaf1ff 0%, #f6f9fe 52%, #fbfcff 100%); }
-.hero-intro h1 { margin: 0; font-size: clamp(2.1rem, 4vw, 3.3rem); line-height: 1.27; letter-spacing: -.045em; font-weight: 780; }
-.hero-intro p { margin: 7px 0 0; color: #435a7e; }
-.hero-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
-.hero-controls label { color: #435a7e; font-size: .88rem; font-weight: 650; }
-.hero-controls select { min-height: 44px; padding: 0 9px; border: 1px solid #cbd9ed; border-radius: 9px; color: #23446e; background: white; font-weight: 650; cursor: pointer; }
-.primary, .secondary { display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid transparent; border-radius: 9px; font-size: .9rem; font-weight: 700; }
-.primary { color: white; background: #254d97; }
-.primary:hover:enabled { background: #1b3b78; }
-.secondary { border-color: #d2def0; color: #234a8d; background: #fff; }
-.secondary:hover:enabled { border-color: #9db7db; background: #f6f9ff; }
-button, summary { cursor: pointer; }
-button:disabled, select:disabled { opacity: .55; cursor: default; }
-button:focus-visible, a:focus-visible, summary:focus-visible, select:focus-visible { outline: 2px solid #315ca5; outline-offset: 3px; border-radius: 7px; }
-.hero-progress { grid-column: 1 / -1; }
-.progress-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; margin-bottom: 6px; color: #435a7e; font-size: .9rem; }
-.progress-head b { color: #254d97; font-size: 1.04rem; font-variant-numeric: tabular-nums; }
-progress { display: block; width: 100%; height: 7px; appearance: none; border: 0; border-radius: 100px; overflow: hidden; color: #3866af; background: #dfe8f5; }
-progress::-webkit-progress-bar { background: #dfe8f5; }
-progress::-webkit-progress-value { background: #3866af; border-radius: 100px; }
-progress::-moz-progress-bar { background: #3866af; border-radius: 100px; }
-.notice { margin: 12px 0 0; padding: 9px 13px; border-radius: 8px; background: #eff5fd; color: #3f5576; font-size: .9rem; }
-.notice.error { color: #9e2336; background: #fff1f3; }
-.rewrite-columns { display: grid; grid-template-columns: minmax(0, 1.9fr) minmax(280px, 1fr); gap: 24px; margin-top: 25px; }
-.section-head { display: flex; align-items: baseline; gap: 10px; margin-bottom: 11px; }
-.section-head h2 { margin: 0; font-size: 1.25rem; font-weight: 750; }
-.section-count, .question-group h3 span { color: #516482; font-weight: 500; font-size: .84rem; }
-.panel { border: 1px solid #dfe7f2; border-radius: 13px; background: #fff; }
-.empty { display: grid; justify-items: start; gap: 10px; padding: 21px; color: #485f81; }
-.empty h3, .empty p { margin: 0; }
-.empty h3 { color: #172c4d; font-size: 1rem; font-weight: 720; }
-.empty p { font-size: .94rem; line-height: 1.7; }
-.success svg { width: 28px; color: #27664b; }
-.legend { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-bottom: 13px; }
-.legend-label { margin-right: 2px; color: #516482; font-size: .8rem; }
+.rewrite-page {
+  --rewrite-ink: #212923;
+  --rewrite-muted: #535e55;
+  --rewrite-line: #dfe4dc;
+  --rewrite-line-strong: #c8d2c7;
+  --rewrite-surface: #f2f5ef;
+  --rewrite-accent: #386452;
+  --rewrite-accent-dark: #285140;
+  --rewrite-tint: #e5eee5;
+  min-height: 100vh;
+  color: var(--rewrite-ink);
+  background: #fff;
+}
+.rewrite-nav { position: sticky; top: 0; z-index: 30; background: white; box-shadow: 0 1px 0 var(--rewrite-line); }
+.nav-inner { display: flex; align-items: center; gap: 6px; width: min(1190px, calc(100% - 32px)); min-height: 60px; margin: auto; }
+.nav-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.nav-icon, .year-picker, .jump-picker, .record-button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
+  border-radius: 7px; color: var(--rewrite-muted); white-space: nowrap;
+}
+.nav-icon { width: 44px; }
+.nav-icon:hover, .year-picker:hover, .jump-picker:hover, .rewrite-tools[open] > summary { color: var(--rewrite-accent-dark); background: var(--rewrite-surface); }
+.nav-inner svg, .tools-panel svg { width: 17px; height: 17px; flex: none; }
+.year-picker, .jump-picker { position: relative; }
+.year-picker { padding: 0 9px; color: var(--rewrite-ink); font-size: 1.06rem; font-weight: 680; }
+.year-picker svg { width: 13px; }
+.year-picker select, .jump-picker select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.year-picker:focus-within, .jump-picker:focus-within { outline: 2px solid var(--rewrite-accent); outline-offset: 2px; }
+.jump-picker { border: 1px solid var(--rewrite-line); padding: 0 9px; font-size: .82rem; }
+.record-button { border: 1px solid var(--rewrite-line-strong); padding: 0 11px; color: var(--rewrite-accent-dark); font-size: .86rem; font-weight: 670; }
+.record-button:hover:enabled { border-color: var(--rewrite-accent); background: var(--rewrite-tint); }
+.rewrite-tools { position: relative; }
+.rewrite-tools summary, .history-round > summary { list-style: none; cursor: pointer; }
+.rewrite-tools summary::-webkit-details-marker, .history-round > summary::-webkit-details-marker { display: none; }
+.tools-panel {
+  position: absolute; z-index: 2; top: calc(100% + 5px); right: 0; display: grid; width: 215px; gap: 2px; padding: 7px;
+  border: 1px solid var(--rewrite-line); border-radius: 9px; background: white; box-shadow: 0 8px 25px #20322620;
+}
+.tools-panel button, .tools-panel a { display: flex; align-items: center; gap: 9px; min-height: 44px; padding: 0 9px; border-radius: 6px; color: var(--rewrite-ink); text-align: left; font-size: .87rem; }
+.tools-panel button:hover:enabled, .tools-panel a:hover { background: var(--rewrite-surface); }
+button { cursor: pointer; }
+button:disabled { opacity: .45; cursor: default; }
+button:focus-visible, a:focus-visible, summary:focus-visible { outline: 2px solid var(--rewrite-accent); outline-offset: 2px; }
+progress { display: block; width: 100%; height: 3px; appearance: none; border: 0; color: var(--rewrite-accent-dark); background: var(--rewrite-line); }
+progress::-webkit-progress-bar { background: var(--rewrite-line); }
+progress::-webkit-progress-value { background: var(--rewrite-accent-dark); }
+progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
+.rewrite-shell { width: min(1016px, calc(100% - 48px)); margin-inline: auto; padding: 24px 0 62px; }
+.paper-heading { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 16px; margin-bottom: 6px; }
+.paper-heading h1 { margin: 0; font-size: clamp(1.22rem, 2.15vw, 1.52rem); line-height: 1.4; font-weight: 690; letter-spacing: -.025em; }
+.paper-progress { color: var(--rewrite-muted); font-size: .82rem; white-space: nowrap; }
+.paper-progress strong { color: var(--rewrite-accent-dark); font-variant-numeric: tabular-nums; font-weight: 650; }
+.paper-switch { display: flex; gap: 19px; margin-bottom: 16px; border-bottom: 1px solid var(--rewrite-line); }
+.paper-switch button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; border-bottom: 2px solid transparent; color: var(--rewrite-muted); font-size: .9rem; }
+.paper-switch button:hover, .paper-switch button[aria-pressed="true"] { color: var(--rewrite-accent-dark); }
+.paper-switch button[aria-pressed="true"] { border-color: var(--rewrite-accent); font-weight: 680; }
+.paper-switch span { font-size: .76rem; font-variant-numeric: tabular-nums; }
+.notice { margin: 0 0 12px; color: var(--rewrite-muted); font-size: .84rem; }
+.notice.error { color: #9e2336; }
+.quiet-state { margin: 0; padding: 15px 0; color: var(--rewrite-muted); font-size: .91rem; }
+.empty { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; }
+.empty p, .empty h3 { margin: 0; }
+.success svg { width: 20px; height: 20px; color: var(--rewrite-accent); }
+.success h3 { color: var(--rewrite-ink); font-size: .98rem; font-weight: 650; }
+.legend { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 9px; margin-bottom: 15px; }
+.legend-label { color: var(--rewrite-muted); font-size: .78rem; }
 .rewrite-page :deep([data-rewrite-tone="first"]) { --tone: #a52238; --tone-bg: #fff0f2; --tone-outline: #e9a5af; }
 .rewrite-page :deep([data-rewrite-tone="second"]) { --tone: #613298; --tone-bg: #f6efff; --tone-outline: #ceb7e9; }
 .rewrite-page :deep([data-rewrite-tone="third"]) { --tone: #8a3d08; --tone-bg: #fff3e6; --tone-outline: #e6b77d; }
 .rewrite-page :deep([data-rewrite-tone="repeated"]) { --tone: #841347; --tone-bg: #fcecf5; --tone-outline: #e4a5c4; }
-.mark { display: inline-flex; width: fit-content; padding: 2px 6px; border: 1px solid var(--tone-outline); border-radius: 6px; color: var(--tone); background: var(--tone-bg); font-size: .75rem; font-weight: 680; }
-.question-group { display: grid; gap: 8px; margin-bottom: 15px; }
-.question-group h3 { display: flex; align-items: baseline; gap: 8px; margin: 0 0 1px; font-size: 1rem; font-weight: 740; }
-.history-empty { padding: 16px; color: #516482; font-size: .9rem; }
-.history-list { display: grid; gap: 8px; }
-.history-round > summary { display: flex; min-height: 62px; align-items: center; gap: 8px; padding: 9px 12px; list-style: none; }
-.history-round > summary::-webkit-details-marker { display: none; }
-.history-round > summary:hover { border-radius: 13px; background: #f8faff; }
-.history-title, .history-tally { display: grid; min-width: 0; gap: 1px; }
-.history-title { flex: 1; }
-.history-title span, .history-tally span { color: #516482; font-size: .77rem; }
+.mark { display: inline; width: fit-content; color: var(--tone); font-size: .78rem; }
+.question-group { display: grid; gap: 14px; margin-bottom: 23px; }
+.question-group h3 { display: flex; align-items: baseline; justify-content: space-between; margin: 0 0 -3px; color: var(--rewrite-muted); font-size: .88rem; font-weight: 650; }
+.question-group h3 span { font-size: .77rem; font-weight: 400; }
+.history-list { border-top: 1px solid var(--rewrite-line); }
+.history-round { border-bottom: 1px solid var(--rewrite-line); }
+.history-round > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto 16px; align-items: center; gap: 13px; min-height: 62px; padding: 8px 0; }
+.history-title, .history-tally { display: grid; gap: 2px; min-width: 0; }
+.history-title strong { font-size: .93rem; font-weight: 650; }
+.history-title span, .history-tally span { color: var(--rewrite-muted); font-size: .79rem; }
 .history-tally { text-align: right; }
-.history-tally b { color: #365b89; font-size: .83rem; }
-.history-arrow { width: 14px; height: 14px; flex: none; color: #536a8a; }
+.history-tally b { color: var(--rewrite-accent-dark); font-size: .85rem; font-weight: 650; }
+.history-arrow { width: 15px; height: 15px; color: var(--rewrite-muted); }
 .history-round[open] .history-arrow { transform: rotate(180deg); }
-.history-body { padding: 5px 12px 8px; border-top: 1px solid #e7edf6; color: #435a7e; font-size: .86rem; overflow-wrap: anywhere; }
-.history-body > p { margin: 8px 0; }
-.history-errors { display: grid; gap: 8px; margin: 6px 0 0; padding: 0; list-style: none; }
-.history-errors li + li { padding-top: 8px; border-top: 1px solid #edf1f7; }
-.history-mistake { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 6px; }
+.history-body { padding: 0 0 10px 15px; color: var(--rewrite-muted); font-size: .89rem; }
+.history-body > p { margin: 2px 0 8px; }
+.history-errors { display: grid; gap: 7px; margin: 0 0 8px; padding: 0; list-style: none; }
+.history-errors li { padding-left: 11px; border-left: 2px solid var(--rewrite-line); }
+.history-mistake { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; color: var(--rewrite-ink); }
 .history-excerpt mark { color: var(--tone); background: transparent; }
-.history-errors p { margin: 3px 0 0; white-space: pre-wrap; }
-.backup { margin-top: 15px; color: #516482; font-size: .82rem; }
-.backup p { margin: 0; }
-.backup div { display: flex; flex-wrap: wrap; gap: 0 13px; }
-.text-button { font-size: .83rem; }
-@media (max-width: 750px) {
-  .rewrite-columns { grid-template-columns: minmax(0, 1fr); }
-  .rewrite-hero { grid-template-columns: minmax(0, 1fr); gap: 13px; }
-}
-@media (max-width: 480px) {
-  .nav-inner, .rewrite-shell { width: calc(100% - 26px); }
-  .rewrite-shell { padding-top: 15px; padding-bottom: 42px; }
-  .rewrite-hero { padding: 16px 13px; }
-  .hero-controls { gap: 6px; }
-  .hero-controls label { font-size: .8rem; }
+.history-errors p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.text-button { display: inline-flex; align-items: center; min-height: 44px; color: var(--rewrite-accent-dark); font-size: .85rem; font-weight: 650; }
+.text-button:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 600px) {
+  .nav-inner { width: calc(100% - 14px); min-height: 54px; gap: 2px; }
+  .nav-actions { gap: 3px; }
+  .year-picker, .record-button, .jump-picker { gap: 4px; padding-inline: 5px; }
+  .year-picker { font-size: .94rem; }
+  .record-button { font-size: .8rem; }
+  .record-button svg, .jump-picker svg { width: 15px; height: 15px; }
+  .jump-picker svg { display: none; }
+  .rewrite-shell { width: calc(100% - 24px); padding-top: 16px; }
+  .paper-switch { margin-bottom: 12px; }
+  .question-group { gap: 11px; }
 }
 </style>

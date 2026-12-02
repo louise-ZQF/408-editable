@@ -61,18 +61,18 @@ function addExcerpt() {
 </template>
 
 <style scoped>
-.excerpt-input { min-width: 0; padding: 0 10px; border-radius: 8px; background: #f6f9fe; }
-summary { min-height: 44px; padding-block: 10px; color: #234a8d; font-size: .85rem; font-weight: 650; cursor: pointer; }
-.excerpt-source { min-width: 0; padding: 8px 10px; border: 1px solid #dce5f1; border-radius: 7px; background: white; }
+.excerpt-input { min-width: 0; padding: 0 10px; border-radius: 8px; background: var(--rewrite-surface); }
+summary { min-height: 44px; padding-block: 10px; color: var(--rewrite-accent-dark); font-size: .85rem; font-weight: 650; cursor: pointer; }
+.excerpt-source { min-width: 0; padding: 8px 10px; border: 1px solid var(--rewrite-line); border-radius: 7px; background: white; }
 .excerpt-source :deep(.code-lined-markdown) { overflow-x: auto; font-size: 1rem; line-height: 1.75; }
 .excerpt-source :deep(mark[data-rewrite-tone]) { color: var(--tone, #a52238); background: transparent; }
-label { display: block; margin: 8px 0 4px; color: #3c5275; font-size: .83rem; }
+label { display: block; margin: 8px 0 4px; color: var(--rewrite-muted); font-size: .83rem; }
 .excerpt-controls { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 8px; }
-input, button { min-height: 44px; padding: 5px 9px; border: 1px solid #c4d1e3; border-radius: 7px; background: white; }
-input { flex: 1 1 180px; min-width: 0; color: #172c4d; }
-button { color: #234a8d; font-size: .83rem; font-weight: 650; cursor: pointer; }
-button:hover { background: #eef4ff; }
-input:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid #315ca5; outline-offset: 2px; }
+input, button { min-height: 44px; padding: 5px 9px; border: 1px solid var(--rewrite-line-strong); border-radius: 7px; background: white; }
+input { flex: 1 1 180px; min-width: 0; color: var(--rewrite-ink); }
+button { color: var(--rewrite-accent-dark); font-size: .83rem; font-weight: 650; cursor: pointer; }
+button:hover { background: var(--rewrite-tint); }
+input:focus-visible, button:focus-visible, summary:focus-visible { outline: 2px solid var(--rewrite-accent); outline-offset: 2px; }
 .excerpt-error { margin: 0 0 8px; color: #a11d33; font-size: .85rem; }
 .excerpt-tags { display: flex; flex-wrap: wrap; gap: 6px; padding-bottom: 8px; }
 .excerpt-tags button { max-width: 100%; border-color: #e9a5af; color: #a52238; overflow-wrap: anywhere; text-align: left; }
