@@ -3,6 +3,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowDown, ArrowLeft, CircleCheck, Download, List, MoreFilled, Plus, Upload } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getExamManifest, getExamPaper } from '@/services/examRepository'
+import RewritePicker from '@/components/exam-rewrite/RewritePicker.vue'
 import RewriteQuestionCard from '@/components/exam-rewrite/RewriteQuestionCard.vue'
 import RewriteRoundDialog from '@/components/exam-rewrite/RewriteRoundDialog.vue'
 import RewriteSolutionPanel from '@/components/exam-rewrite/RewriteSolutionPanel.vue'
@@ -54,6 +55,10 @@ const review = computed(() => buildReview(yearRounds.value, choiceNumbers.value,
 const history = computed(() => [...review.value.history].reverse())
 const remainingChoices = computed(() => review.value.pending.filter(({ number }) => byNumber.value.get(number)?.exam.questionType === 'choice'))
 const remainingEssays = computed(() => review.value.pending.filter(({ number }) => byNumber.value.get(number)?.exam.questionType !== 'choice'))
+const jumpGroups = computed(() => [
+  { label: '选择题', values: remainingChoices.value.map(({ number }) => number) },
+  { label: '大题', values: remainingEssays.value.map(({ number }) => number) },
+].filter(({ values }) => values.length > 0))
 const ready = computed(() => !loading.value && !loadError.value && questions.value.length > 0)
 const masteredCount = computed(() => {
   const checked = new Set(yearRounds.value.flatMap((round) => round.checked))
@@ -116,13 +121,11 @@ onMounted(() => {
 })
 onBeforeUnmount(() => window.removeEventListener('storage', onStorage))
 
-function jumpToQuestion(event: Event) {
-  const select = event.target as HTMLSelectElement
-  const target = document.getElementById(`rewrite-question-${select.value}`)
+function jumpToQuestion(number: number) {
+  const target = document.getElementById(`rewrite-question-${number}`)
   if (!target) return
   target.focus({ preventScroll: true })
   target.scrollIntoView({ block: 'start' })
-  select.value = ''
 }
 
 function closeTools(restoreFocus = false) {
@@ -135,12 +138,12 @@ function onToolsFocusout(event: FocusEvent) {
   if (!(event.currentTarget as HTMLElement).contains(event.relatedTarget as Node | null)) closeTools()
 }
 
-function selectYear(event: Event) {
-  const value = (event.target as HTMLSelectElement).value
+function selectYear(value: number) {
+  if (value === year.value) return
   activeSection.value = 'pending'
   window.scrollTo({ top: 0 })
   feedback.value = ''
-  void router.replace({ query: { year: value } })
+  void router.replace({ query: { year: String(value) } })
 }
 
 function toggleDemo(show: boolean) {
@@ -271,21 +274,12 @@ function mistakeLabel(mistake: Mistake) {
           :to="{ name: 'exams', query: year ? { year } : {} }"
           class="nav-icon" aria-label="返回历年真题" title="返回历年真题"
         ><ArrowLeft aria-hidden="true" /></RouterLink>
-        <label class="year-picker">
-          <span>{{ year ? `${year} 年` : '选择年份' }}</span><ArrowDown aria-hidden="true" />
-          <select aria-label="试卷年份" :value="year" :disabled="!years.length" @change="selectYear">
-            <option v-if="!years.length" :value="undefined">选择年份</option>
-            <option v-for="available in years" :key="available" :value="available">{{ available }} 年</option>
-          </select>
-        </label>
+        <RewritePicker kind="year" :groups="[{ values: years }]" :selected="year" :disabled="!years.length" @select="selectYear" />
         <div class="nav-actions">
-          <label v-if="ready && activeSection === 'pending' && review.pending.length" class="jump-picker">
-            <List aria-hidden="true" /><span>跳题</span>
-            <select aria-label="跳到错题" @change="jumpToQuestion">
-              <option value="">跳题</option>
-              <option v-for="mistake in review.pending" :key="mistake.number" :value="mistake.number">第 {{ mistake.number }} 题</option>
-            </select>
-          </label>
+          <RewritePicker
+            v-if="ready && activeSection === 'pending' && jumpGroups.length"
+            kind="jump" :groups="jumpGroups" @select="jumpToQuestion"
+          />
           <button v-if="!demo" type="button" class="record-button" :disabled="!ready || !!storageError" @click="openEditor()">
             <Plus aria-hidden="true" />{{ yearRounds.length ? `记录第 ${yearRounds.length + 1} 刷` : '记录第一刷' }}
           </button>
@@ -432,19 +426,13 @@ function mistakeLabel(mistake: Mistake) {
 .rewrite-nav { position: sticky; top: 0; z-index: 30; background: white; box-shadow: 0 1px 0 var(--rewrite-line); }
 .nav-inner { display: flex; align-items: center; gap: 6px; width: min(1190px, calc(100% - 32px)); min-height: 60px; margin: auto; }
 .nav-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
-.nav-icon, .year-picker, .jump-picker, .record-button {
+.nav-icon, .record-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
   border-radius: 7px; color: var(--rewrite-muted); white-space: nowrap;
 }
 .nav-icon { width: 44px; }
-.nav-icon:hover, .year-picker:hover, .jump-picker:hover, .rewrite-tools[open] > summary { color: var(--rewrite-accent-dark); background: var(--rewrite-surface); }
+.nav-icon:hover, .rewrite-tools[open] > summary { color: var(--rewrite-accent-dark); background: var(--rewrite-surface); }
 .nav-inner svg, .tools-panel svg { width: 17px; height: 17px; flex: none; }
-.year-picker, .jump-picker { position: relative; }
-.year-picker { padding: 0 9px; color: var(--rewrite-ink); font-size: 1.06rem; font-weight: 680; }
-.year-picker svg { width: 13px; }
-.year-picker select, .jump-picker select { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
-.year-picker:focus-within, .jump-picker:focus-within { outline: 2px solid var(--rewrite-accent); outline-offset: 2px; }
-.jump-picker { border: 1px solid var(--rewrite-line); padding: 0 9px; font-size: .82rem; }
 .record-button { border: 1px solid var(--rewrite-line-strong); padding: 0 11px; color: var(--rewrite-accent-dark); font-size: .86rem; font-weight: 670; }
 .record-button:hover:enabled { border-color: var(--rewrite-accent); background: var(--rewrite-tint); }
 .rewrite-tools { position: relative; }
@@ -514,11 +502,8 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 @media (max-width: 600px) {
   .nav-inner { width: calc(100% - 14px); min-height: 54px; gap: 2px; }
   .nav-actions { gap: 3px; }
-  .year-picker, .record-button, .jump-picker { gap: 4px; padding-inline: 5px; }
-  .year-picker { font-size: .94rem; }
-  .record-button { font-size: .8rem; }
-  .record-button svg, .jump-picker svg { width: 15px; height: 15px; }
-  .jump-picker svg { display: none; }
+  .record-button { gap: 4px; padding-inline: 5px; font-size: .8rem; }
+  .record-button svg { width: 15px; height: 15px; }
   .rewrite-shell { width: calc(100% - 24px); padding-top: 16px; }
   .paper-switch { margin-bottom: 12px; }
 }
