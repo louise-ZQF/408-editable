@@ -180,6 +180,7 @@ export function useKnowledgeReader() {
           entry.examLinks = entry.article.subpoints.flatMap((subpoint) =>
             subpoint.blocks.flatMap((block) => linksByBlock.get(block.id) ?? []),
           );
+          entry.examLinksLoaded = true;
         }
       } catch {
         // 真题接口不可用时仍然优先显示静态知识正文。

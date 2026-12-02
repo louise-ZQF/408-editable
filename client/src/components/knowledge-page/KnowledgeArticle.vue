@@ -11,12 +11,14 @@ import KnowledgeMarkdown from "./KnowledgeMarkdown.vue";
 const ManimCodePlayer = defineAsyncComponent(() => import("./ManimCodePlayer.vue"));
 import type { KnowledgeArticleData } from "@/content/knowledge-articles/types";
 import type { ExamKnowledgeLink } from "@/types";
+import { examFrequencyStart, examFrequencyEnd, examFrequencyPeriod } from '@/content/examFrequency';
 
 const props = withDefaults(
   defineProps<{
     article: KnowledgeArticleData;
     examLinks: ExamKnowledgeLink[];
     editable?: boolean;
+    showExamFrequency?: boolean;
   }>(),
   { examLinks: () => [], editable: false },
 );
@@ -24,6 +26,7 @@ const props = withDefaults(
 type SubpointExamSummary = {
   blockIds: string[];
   examCount: number;
+  recentYears: number;
 };
 
 /**
@@ -40,17 +43,20 @@ const subpointExamSummaries = computed<Record<string, SubpointExamSummary>>(
       );
       const linkedBlockIds = new Set<string>();
       const linkedExamIds = new Set<string>();
+      const recentYears = new Set<number>();
 
       for (const link of props.examLinks) {
         if (!subpointBlockIds.has(link.knowledgeBlockId)) continue;
         linkedBlockIds.add(link.knowledgeBlockId);
         linkedExamIds.add(link.examId);
+        if (link.year >= examFrequencyStart && link.year <= examFrequencyEnd) recentYears.add(link.year);
       }
 
       if (linkedExamIds.size) {
         summaries[subpoint.id] = {
           blockIds: [...linkedBlockIds],
           examCount: linkedExamIds.size,
+          recentYears: recentYears.size,
         };
       }
     }
@@ -117,6 +123,10 @@ function renderInlineMath(text: string): string {
           }}</span
           ><InlineTitle v-if="editable" :title="subpoint.title" :node-id="subpoint.id" kind="subpoint" :point-id="article.pointId || ''" /><template v-else>{{ subpoint.title }}</template>
         </h3>
+
+        <span v-if="showExamFrequency" class="text-xs tabular-nums text-slate-600" :title="`${examFrequencyPeriod} 年站内题目关联，按出现年份去重`">
+          {{ subpointExamSummaries[subpoint.id]?.recentYears ? '近十年 ' + subpointExamSummaries[subpoint.id].recentYears + ' 年有题' : subpointExamSummaries[subpoint.id] ? '关联较早年份' : '关联待核' }}
+        </span>
 
         <RouterLink
           v-if="subpointExamSummaries[subpoint.id]"

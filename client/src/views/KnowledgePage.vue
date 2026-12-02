@@ -41,6 +41,7 @@ const reader = useKnowledgeReader()
       :page="reader.page.value"
       :section="reader.section.value"
       :section-exam="reader.sectionExam.value"
+      :show-exam-frequency="reader.bookId.value !== 'data-structures'"
       :total-pages="reader.totalPages.value"
       @page="reader.changePage"
     />

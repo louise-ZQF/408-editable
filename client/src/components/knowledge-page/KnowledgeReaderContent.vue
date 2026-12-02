@@ -16,6 +16,7 @@ const props = defineProps<{
   page: number;
   section?: Section;
   sectionExam: SectionExamSummary;
+  showExamFrequency?: boolean;
   totalPages: number;
 }>();
 
@@ -101,6 +102,7 @@ const mergedHeading = computed(() => {
                 :article="entry.article"
                 :editable="inlineMode"
                 :exam-links="entry.examLinks"
+                :show-exam-frequency="showExamFrequency && entry.examLinksLoaded"
               />
             </section>
             <button v-if="inlineMode" class="inline-add-subpoint" @click="inlineAction(() => addInlineArticle(section!.id))">＋ 添加文章</button>

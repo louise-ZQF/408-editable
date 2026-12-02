@@ -5,6 +5,7 @@ export type SectionArticleEntry = {
   point: KnowledgePoint;
   article: KnowledgeArticleData;
   examLinks: ExamKnowledgeLink[];
+  examLinksLoaded?: boolean;
 };
 
 export type KnowledgeTocEntry = {

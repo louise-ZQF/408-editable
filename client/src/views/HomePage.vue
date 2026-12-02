@@ -2,6 +2,7 @@
 import { ArrowRight, Connection, Cpu, Monitor, Share } from '@element-plus/icons-vue'
 import BrandLogo from '@/components/BrandLogo.vue'
 import SearchBox from '@/components/home-page/SearchBox.vue'
+import FrequentTopics from '@/components/home-page/FrequentTopics.vue'
 import ContributorsSection from '@/components/home-page/ContributorsSection.vue'
 import { knowledgeBooks } from '@/content/knowledge-tree'
 import { workspace } from '@/editor/store'
@@ -33,6 +34,8 @@ function subjectIcon(subject: string) {
         <p v-if="workspace.settings.showSubtitle && workspace.settings.lines.some(Boolean)" class="m-0 text-base leading-relaxed text-[#435a7f] sm:text-lg">{{ workspace.settings.lines.find(Boolean) }}</p>
         <SearchBox v-if="workspace.settings.showSearch" class="mt-6 max-w-2xl" />
       </section>
+
+      <FrequentTopics v-if="workspace.settings.showKnowledge" />
 
       <section v-if="workspace.settings.showKnowledge && knowledgeBooks.length" class="mt-7 sm:mt-9">
         <h2 class="mb-4 text-xl font-bold tracking-tight">按科目学习</h2>
