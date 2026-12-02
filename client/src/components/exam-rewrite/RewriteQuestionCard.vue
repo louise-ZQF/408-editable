@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Delete, Document, View } from '@element-plus/icons-vue'
-import type { ExamTextHighlight } from '@/components/exams-page/examTextHighlights'
+import { normalizeExamExcerpt, type ExamTextHighlight } from '@/components/exams-page/examTextHighlights'
 import ExamMarkdown from '@/components/exams-page/ExamMarkdown.vue'
 import { mistakeTone, type QuestionMistakeAttempt, type ReviewMistake, type ReviewQuestion } from './records'
 import RewriteSolutionPanel from './RewriteSolutionPanel.vue'
@@ -12,20 +12,54 @@ const props = defineProps<{
   attempts: QuestionMistakeAttempt[]
   canMaster?: boolean
   mastering?: boolean
+  closedBook?: boolean
 }>()
 const emit = defineEmits<{ master: [] }>()
 
 const openPanel = ref<'note' | 'answer'>()
+const excerptFilter = ref<{ part: number; text: string }>()
+const notes = ref<HTMLElement>()
+watch(() => props.closedBook, (closed) => {
+  if (closed) openPanel.value = undefined
+})
 const partHighlights = computed(() => {
   const byPart = new Map<number, ExamTextHighlight[]>()
+  if (props.closedBook) return byPart
   const excerpts = [...props.mistake.markedExcerpts].sort((a, b) => a.times - b.times)
   for (const { part, text, times } of excerpts) {
     const marks = byPart.get(part) ?? []
-    marks.push({ text, tone: mistakeTone(times) ?? 'first' })
+    marks.push({ text, tone: mistakeTone(times) ?? 'first', interactive: true })
     byPart.set(part, marks)
   }
   return byPart
 })
+const displayedAttempts = computed(() => {
+  const filter = excerptFilter.value
+  if (!filter) return props.attempts
+  return props.attempts.filter(({ mistake }) => mistake.markedExcerpts.some(({ part, text }) =>
+    part === filter.part && normalizeExamExcerpt(text) === normalizeExamExcerpt(filter.text),
+  ))
+})
+
+function toggleNotes() {
+  const wasShowingAll = openPanel.value === 'note' && !excerptFilter.value
+  excerptFilter.value = undefined
+  openPanel.value = wasShowingAll ? undefined : 'note'
+}
+
+async function openExcerpt(event: MouseEvent | KeyboardEvent) {
+  if (props.closedBook || ('key' in event && event.key !== 'Enter' && event.key !== ' ')) return
+  const mark = (event.target as Element | null)?.closest<HTMLElement>('[data-rewrite-excerpt]')
+  const text = mark?.dataset.rewriteExcerpt
+  if (!text || (!('key' in event) && window.getSelection()?.toString())) return
+  event.preventDefault()
+  const part = Number(mark.closest<HTMLElement>('[data-question-part]')?.dataset.questionPart ?? 0)
+  excerptFilter.value = { part, text }
+  openPanel.value = 'note'
+  await nextTick()
+  notes.value?.focus({ preventScroll: true })
+  notes.value?.scrollIntoView({ block: 'nearest' })
+}
 </script>
 
 <template>
@@ -33,7 +67,7 @@ const partHighlights = computed(() => {
     <h4 :id="`rewrite-title-${mistake.number}`" class="question-index" :aria-label="`第 ${mistake.number} 题`">{{ mistake.number }}.</h4>
     <div class="question-content">
       <template v-if="question">
-        <div class="question-stem">
+        <div class="question-stem" @click="openExcerpt" @keydown="openExcerpt">
           <ExamMarkdown
             v-if="question.stem" :source="question.stem" :highlights="partHighlights.get(0)"
             :paper="{ score: question.exam.questionType === 'comprehensive' ? question.exam.score : undefined }"
@@ -42,7 +76,7 @@ const partHighlights = computed(() => {
             v-for="part in question.parts" :key="part.number" :source="part.text"
             :data-question-part="part.number" class="stem-part" :paper="{ numbered: true }"
             :highlights="partHighlights.get(part.number)"
-            :data-rewrite-tone="partHighlights.has(part.number) ? undefined : mistakeTone(mistake.partTimes[part.number] ?? 0)"
+            :data-rewrite-tone="closedBook || partHighlights.has(part.number) ? undefined : mistakeTone(mistake.partTimes[part.number] ?? 0)"
           />
         </div>
         <ol v-if="question.exam.options.length" class="options">
@@ -50,15 +84,15 @@ const partHighlights = computed(() => {
             <span class="option-key">{{ option.key }}.</span> <ExamMarkdown :source="option.text" inline paper />
           </li>
         </ol>
-        <p v-if="question.exam.questionType === 'comprehensive' && !mistake.parts.length && !mistake.markedExcerpts.length" class="whole-note">本轮整题未全对，未标具体小问。</p>
+        <p v-if="!closedBook && question.exam.questionType === 'comprehensive' && !mistake.parts.length && !mistake.markedExcerpts.length" class="whole-note">本轮整题未全对，未标具体小问。</p>
       </template>
       <p v-else>题库目前没有这道题的题干，原有错题记录仍可查看。</p>
     </div>
-    <div class="question-actions">
+    <div v-if="!closedBook" class="question-actions">
       <button
         v-if="attempts.length" type="button" :aria-expanded="openPanel === 'note'"
         :aria-controls="`rewrite-note-${mistake.number}`"
-        @click="openPanel = openPanel === 'note' ? undefined : 'note'"
+        @click="toggleNotes"
       ><Document aria-hidden="true" />错因</button>
       <button
         v-if="question" type="button" :aria-expanded="openPanel === 'answer'"
@@ -77,8 +111,8 @@ const partHighlights = computed(() => {
       <span v-if="mistake.corrected" class="question-mark pending-mastery">已做对 · 待确认</span>
       <span v-else class="question-mark" :data-rewrite-tone="mistakeTone(mistake.times)">错 {{ mistake.times }} 次</span>
     </div>
-    <ol v-if="openPanel === 'note'" :id="`rewrite-note-${mistake.number}`" class="question-note">
-      <li v-for="attempt in attempts" :key="attempt.roundNumber">
+    <ol v-if="!closedBook && openPanel === 'note'" :id="`rewrite-note-${mistake.number}`" ref="notes" class="question-note" aria-label="错因记录" tabindex="-1">
+      <li v-for="attempt in displayedAttempts" :key="attempt.roundNumber">
         <header>
           <strong>第 {{ attempt.roundNumber }} 刷</strong>
           <span v-if="attempt.mistake.parts.length">{{ attempt.mistake.parts.map((part) => `第 ${part} 问`).join('、') }}</span>
@@ -88,10 +122,14 @@ const partHighlights = computed(() => {
         </p>
         <p v-if="attempt.mistake.note">{{ attempt.mistake.note }}</p>
         <p v-else-if="!attempt.mistake.markedExcerpts.length" class="note-empty">这次未写错因</p>
+        <details v-if="excerptFilter && question" class="excerpt-solution">
+          <summary>这处的讲解</summary>
+          <RewriteSolutionPanel v-if="question" :question="question" :mistake="attempt.mistake" :part="excerptFilter.part" />
+        </details>
       </li>
     </ol>
     <RewriteSolutionPanel
-      v-if="question && openPanel === 'answer'" :id="`rewrite-answer-${mistake.number}`"
+      v-if="!closedBook && question && openPanel === 'answer'" :id="`rewrite-answer-${mistake.number}`"
       class="solution" :question="question" :mistake="mistake"
     />
   </article>
@@ -125,7 +163,10 @@ const partHighlights = computed(() => {
 .question-stem :deep(.code-lined-markdown > * + *) { margin-block-start: 5px; }
 .question-stem :deep(img) { margin-block: .6em; }
 .question-stem :deep(mark[data-rewrite-tone]) { color: var(--tone); background: transparent; }
+.question-stem :deep(mark[data-rewrite-excerpt]) { cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em; }
+.question-stem :deep(mark[data-rewrite-excerpt]:focus-visible) { outline: 2px solid var(--rewrite-accent); outline-offset: 2px; }
 .question-stem .stem-part[data-rewrite-tone], .stem-part[data-rewrite-tone] :deep(*) { color: var(--tone); }
+.stem-part { scroll-margin-top: var(--rewrite-question-scroll-margin, 81px); }
 .stem-part :deep(p:first-child:has(> .paper-subquestion-number)) { --subquestion-indent: 1.7em; padding-inline-start: var(--subquestion-indent); }
 .stem-part :deep(p:first-child:has(> .paper-subquestion-number--wide)) { --subquestion-indent: 2.55em; }
 .stem-part :deep(.paper-subquestion-number) { display: inline-block; width: var(--subquestion-indent); margin-inline-start: calc(-1 * var(--subquestion-indent)); white-space: nowrap; }
@@ -155,6 +196,8 @@ const partHighlights = computed(() => {
 .question-note header span, .note-empty { font-size: .81rem; }
 .question-note p { margin: 2px 0 0; }
 .question-note mark { color: var(--tone); background: transparent; }
+.excerpt-solution { margin-top: 4px; }
+.excerpt-solution summary { width: fit-content; padding-block: 9px; color: var(--rewrite-accent-dark); cursor: pointer; }
 .pending-mastery { color: var(--rewrite-muted); }
 .question-actions .master-choice:hover { color: #a52238; }
 .master-choice:disabled { opacity: .5; cursor: default; }

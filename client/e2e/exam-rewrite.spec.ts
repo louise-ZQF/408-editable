@@ -158,6 +158,15 @@ test('将 2021 年 TLB 题的原文半句标色，其他原文保持原色，重
   await expect(fragment).toHaveCSS('color', 'rgb(165, 34, 56)')
   await expect(part.locator('p')).toHaveCSS('color', 'rgb(33, 41, 35)')
   await expect(stem.locator('mark')).toHaveCount(1)
+  await fragment.press('Enter')
+  await expect(page.getByRole('list', { name: '错因记录' })).toContainText('第 1 刷')
+  const closed = page.getByRole('button', { name: '闭卷', exact: true })
+  await closed.click()
+  await expect(stem.locator('mark')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '错题讲解' })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: '跳到第 44 题' })).toBeVisible()
+  await closed.click()
+  await expect(fragment).toHaveText('哪几位是 TLB 组号？')
   await page.getByRole('button', { name: '错题讲解' }).click()
   const solution = page.locator('.solution')
   await expect(solution.locator('h5')).toHaveText(['第 2 问'])
@@ -172,6 +181,7 @@ test('将 2021 年 TLB 题的原文半句标色，其他原文保持原色，重
   await page.locator('#rewrite-batch').fill([
     '原文：44(2)「哪几位是 TLB 组号?」',
     '错因：44(2)「忘了给页内偏移预留低位」',
+    '错点：44(2)「TLB 组号」',
     '解析：44(2)「**答案**：第 14 到 12 位。⏎**讲解**：从第 12 位起数三位。⏎![组号图](/notes/tlb-cache-address-fields.png)」',
   ].join('\n'))
   await saveRound(page)
@@ -184,6 +194,37 @@ test('将 2021 年 TLB 题的原文半句标色，其他原文保持原色，重
   await round.getByText('错题讲解', { exact: true }).click()
   await expect(round.getByText('从第 12 位起数三位。')).toBeVisible()
   await expect(round.getByRole('img', { name: '组号图' })).toBeVisible()
+
+  await page.goto('/#/exam-rewrite?year=2020')
+  await page.getByRole('button', { name: '错点索引' }).click()
+  const index = page.getByRole('region', { name: '错点索引' })
+  await index.getByRole('searchbox').fill('TLB')
+  await index.locator('summary').filter({ hasText: 'TLB 组号' }).click()
+  await index.getByRole('button', { name: /2021 年 · 第 44 题/ }).click()
+  await expect(page.locator('#rewrite-question-44 [data-question-part="2"]')).toBeFocused()
+})
+
+test('空白题不计入批改，代码讲解仅展示有原答依据的内容', async ({ page }) => {
+  await page.goto('/#/exam-rewrite?year=2021')
+  await page.getByRole('button', { name: '记录第一刷' }).click()
+  await page.getByText('批量粘贴错题', { exact: true }).click()
+  const batch = page.locator('#rewrite-batch')
+  await batch.fill('大题：41(2)\n未作答：42\n解析：41(2)「缺原答时不应显示」')
+  await page.getByRole('button', { name: '标记这些题' }).click()
+  await expect(page.getByText(/未作答（不计）42/)).toBeVisible()
+  await saveRound(page)
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '45')
+  await page.getByRole('button', { name: '错题讲解' }).click()
+  await expect(page.locator('.solution')).toContainText('有原答后可以补上')
+  await expect(page.locator('.solution')).not.toContainText('缺原答时不应显示')
+  await page.getByRole('button', { name: '记录第 2 刷' }).click()
+  await page.getByText('批量粘贴错题', { exact: true }).click()
+  await batch.fill('大题：41(2)\n原答：41(2)「循环用了 numEdges」\n解析：41(2)「换成 numVertices」')
+  await saveRound(page)
+  const answer = page.getByRole('button', { name: '错题讲解' })
+  if (await answer.getAttribute('aria-expanded') !== 'true') await answer.click()
+  await expect(page.locator('.solution')).toContainText('循环用了 numEdges')
+  await expect(page.locator('.solution')).toContainText('换成 numVertices')
 })
 
 

@@ -1,9 +1,9 @@
 import { renderExamMarkdown } from './examMarkdown'
 
-export type ExamTextHighlight = { text: string; tone: string }
+export type ExamTextHighlight = { text: string; tone: string; interactive?: boolean }
 
 type TextOffset = { node: Text; start: number; end: number }
-type MarkedOffset = { start: number; end: number; tone: string }
+type MarkedOffset = { start: number; end: number; highlight: ExamTextHighlight }
 
 function normalizeCharacter(character: string) {
   return character.normalize('NFKC').replace(/\s/g, '')
@@ -42,36 +42,46 @@ export function containsExamExcerpt(source: string, excerpt: string) {
 
 export function highlightExamText(html: string, highlights: ExamTextHighlight[]) {
   const { container, offsets, plain } = getTextIndex(html)
-  const tones = new Map<number, string>()
-  for (const { text, tone } of highlights) {
-    const query = normalizeExamExcerpt(text)
+  const matches = new Map<number, ExamTextHighlight>()
+  for (const highlight of highlights) {
+    const query = normalizeExamExcerpt(highlight.text)
     if (!query) continue
     for (let index = plain.indexOf(query); index >= 0; index = plain.indexOf(query, index + query.length)) {
-      for (let offset = index; offset < index + query.length; offset++) tones.set(offset, tone)
+      for (let offset = index; offset < index + query.length; offset++) matches.set(offset, highlight)
     }
   }
 
   const marks = new Map<Text, MarkedOffset[]>()
   for (let index = 0; index < offsets.length; index++) {
     const { node, start, end } = offsets[index]
-    const tone = tones.get(index)
-    if (!tone) continue
+    const highlight = matches.get(index)
+    if (!highlight) continue
     const ranges = marks.get(node) ?? []
     const last = ranges.at(-1)
     if (last && last.start <= start && last.end >= end) continue
     const gap = last ? node.data.slice(last.end, start) : ''
-    if (last?.tone === tone && !gap.trim()) last.end = end
-    else ranges.push({ start, end, tone })
+    if (last?.highlight === highlight && !gap.trim()) last.end = end
+    else ranges.push({ start, end, highlight })
     marks.set(node, ranges)
   }
 
+  const focusable = new Set<ExamTextHighlight>()
   for (const [node, ranges] of marks) {
     const output = document.createDocumentFragment()
     let cursor = 0
-    for (const { start, end, tone } of ranges) {
+    for (const { start, end, highlight } of ranges) {
       output.append(node.data.slice(cursor, start))
       const mark = document.createElement('mark')
-      mark.dataset.rewriteTone = tone
+      mark.dataset.rewriteTone = highlight.tone
+      if (highlight.interactive && !node.parentElement?.closest('a,button')) {
+        mark.dataset.rewriteExcerpt = highlight.text
+        if (!focusable.has(highlight)) {
+          mark.setAttribute('role', 'button')
+          mark.setAttribute('aria-label', `查看错因：${highlight.text}`)
+          mark.tabIndex = 0
+          focusable.add(highlight)
+        }
+      }
       mark.textContent = node.data.slice(start, end)
       output.append(mark)
       cursor = end

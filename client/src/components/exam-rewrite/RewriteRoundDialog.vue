@@ -2,7 +2,7 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { Close } from '@element-plus/icons-vue'
 import RewriteExcerptInput from './RewriteExcerptInput.vue'
-import { mergeExcerpts, noteLimit, parseMistakes, type Mistake, type ReviewQuestion, type RoundScope } from './records'
+import { mergeExcerpts, noteLimit, parseMistakes, parseUnattempted, type Mistake, type ReviewQuestion, type RoundScope } from './records'
 
 const props = defineProps<{
   year: number
@@ -26,6 +26,7 @@ const batch = ref('')
 const batchError = ref('')
 const batchStatus = ref('')
 const confirmed = ref(false)
+const unattempted = ref<number[]>([])
 const excerptErrors = ref(new Map<string, string>())
 const pasteInstructions = `请按我给出的 408 真题年份和刷题轮次，整理这一轮错题。只列这一轮实际做过且做错的题。
 用纯文本写题号和括号里的小问编号。确实知道错在哪句话时，可以附上对应的小问编号和题干原文，每段原文单独写一行。
@@ -34,7 +35,10 @@ const pasteInstructions = `请按我给出的 408 真题年份和刷题轮次，
 大题：44(2)、46(1)(3)
 原文：44(2)「哪几位是 TLB 组号？」
 错因：44(2)「从页内偏移里取了组号。」
+错点：44(2)「TLB 组号」
 解析：44(2)「**答案**：虚拟地址第 14～12 位。⏎**讲解**：页内偏移占低 12 位，8 组需要 3 位，所以从第 12 位起取 3 位。⏎![TLB 组号位置](可直接打开的图片网址)」
+未作答：41、43
+未作答的整题放在「未作答」行，不计错也不计对。代码或 PV 题的解析必须根据我写过的原答修改。已写代码或关键原答用「原答：题号(小问)「内容」」单独提供，可以用 ⏎ 换行。没有原答的小问不代写代码。
 错因写我这一刷实际错在哪里。解析只给错题或错的小问，先写答案，再写关键步骤，并配对应图。错的是半句话时，只解释那半句。图用 Markdown 图片语法，可用能直接打开的 HTTPS 图片网址；可用 Markdown 表格画位段图、探测表等。有图和解析时一起写进解析行，需要换行时用 ⏎，或把同一小问的答案、讲解和配图分别写成多条解析行。
 没有小问编号时，格式改为 原文：44「题干原文」。
 某一类全对时，在该行写「无」。只有整道大题没全对、又不清楚具体错在哪一问时，才只写大题题号。整轮全对时可写「本轮全对」。
@@ -43,10 +47,12 @@ const pasteInstructions = `请按我给出的 408 真题年份和刷题轮次，
 onMounted(() => dialog.value?.showModal())
 onBeforeUnmount(() => dialog.value?.close())
 
-const checked = computed(() => props.editing?.checked ?? (
+const scopeNumbers = computed(() => props.editing?.checked ?? (
   scope.value === 'remaining' ? props.remaining : props.questions.map(({ exam }) => exam.number)
 ))
-const questions = computed(() => props.questions.filter(({ exam }) => checked.value.includes(exam.number)))
+const scopeQuestions = computed(() => props.questions.filter(({ exam }) => scopeNumbers.value.includes(exam.number)))
+const checked = computed(() => scopeNumbers.value.filter((number) => !unattempted.value.includes(number)))
+const questions = computed(() => scopeQuestions.value.filter(({ exam }) => checked.value.includes(exam.number)))
 const choices = computed(() => questions.value.filter(({ exam }) => exam.questionType === 'choice'))
 const essays = computed(() => questions.value.filter(({ exam }) => exam.questionType === 'comprehensive'))
 const marked = computed(() => [...errors.value.values()]
@@ -55,6 +61,7 @@ const marked = computed(() => [...errors.value.values()]
 
 function setScope(next: RoundScope) {
   scope.value = next
+  unattempted.value = unattempted.value.filter((number) => scopeNumbers.value.includes(number))
   confirmed.value = false
   batchError.value = ''
   batchStatus.value = ''
@@ -74,6 +81,7 @@ function toggle(number: number, part?: number) {
     number, parts: next, note: previous?.note ?? '',
     excerpts: previous?.excerpts?.filter((excerpt) => !excerpt.part || next.includes(excerpt.part)),
     solutions: previous?.solutions?.filter((solution) => next.includes(solution.part)),
+    topics: previous?.topics?.filter((topic) => !topic.part || next.includes(topic.part)),
   })
   else errors.value.delete(number)
 }
@@ -108,27 +116,39 @@ function applyBatch() {
   batchError.value = ''
   batchStatus.value = ''
   try {
-    const parsed = parseMistakes(batch.value, questions.value)
-    if (!parsed.length) {
+    const parsed = parseMistakes(batch.value, scopeQuestions.value)
+    const skipped = parseUnattempted(batch.value, scopeQuestions.value)
+    const skippedNumbers = new Set([...unattempted.value, ...skipped])
+    if (parsed.some(({ number }) => skippedNumbers.has(number))) {
+      throw new Error('同一题不能同时标为错题和未作答。')
+    }
+    if (!parsed.length && !skipped.length) {
       batch.value = ''
       batchStatus.value = '这段内容没有标记错题。全对时可以确认批改范围后保存。'
       return
     }
     const next = new Map(errors.value)
+    for (const number of skipped) next.delete(number)
     for (const mistake of parsed) {
       const previous = next.get(mistake.number)
       const parts = [...new Set([...(previous?.parts ?? []), ...mistake.parts])].sort((a, b) => a - b)
       const excerpts = mergeExcerpts(previous?.excerpts ?? [], mistake.excerpts ?? [])
       const solutions = new Map((previous?.solutions ?? []).map((solution) => [solution.part, solution]))
-      for (const solution of mistake.solutions ?? []) solutions.set(solution.part, solution)
+      for (const solution of mistake.solutions ?? []) {
+        solutions.set(solution.part, { ...solutions.get(solution.part), ...solution })
+      }
+      const topics = new Map([...(previous?.topics ?? []), ...(mistake.topics ?? [])].map((topic) => [`${topic.part}:${topic.name}`, topic]))
       next.set(mistake.number, {
         ...mistake, parts, excerpts, note: mistake.note || previous?.note || '',
         solutions: [...solutions.values()].filter((solution) => parts.length ? parts.includes(solution.part) : solution.part === 0),
+        topics: [...topics.values()].filter((topic) => !topic.part || parts.includes(topic.part)),
       })
     }
     errors.value = next
+    if (skipped.some((number) => !unattempted.value.includes(number))) confirmed.value = false
+    unattempted.value = [...skippedNumbers].sort((a, b) => a - b)
     batch.value = ''
-    batchStatus.value = `已标记 ${parsed.length} 道题，可以在下方核对。`
+    batchStatus.value = `已标记 ${parsed.length} 道错题，${unattempted.value.length} 道未作答。`
   } catch (error) {
     batchError.value = error instanceof Error ? error.message : '无法读取这段题号。'
   }
@@ -148,7 +168,7 @@ function save() {
     applyBatch()
     if (batchError.value) return
   }
-  if (!confirmed.value || props.saving) return
+  if (!confirmed.value || props.saving || !checked.value.length) return
   emit('save', scope.value, checked.value, marked.value.map((mistake) => ({ ...mistake, note: mistake.note.trim() })))
 }
 </script>
@@ -201,6 +221,10 @@ function save() {
           </div>
           <p v-if="batchError" class="error" role="alert">{{ batchError }}</p>
           <p v-if="batchStatus" class="hint" role="status">{{ batchStatus }}</p>
+          <p v-if="unattempted.length" class="hint">
+            未作答（不计）{{ unattempted.join('、') }}
+            <button type="button" class="secondary" @click="unattempted = []; confirmed = false">清除标记</button>
+          </p>
         </details>
 
         <fieldset v-if="choices.length" class="choices">

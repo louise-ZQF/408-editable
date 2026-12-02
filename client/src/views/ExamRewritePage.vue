@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowDown, ArrowLeft, CircleCheck, Download, List, MoreFilled, Plus, Upload } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getExamManifest, getExamPaper } from '@/services/examRepository'
@@ -7,6 +7,7 @@ import RewritePicker from '@/components/exam-rewrite/RewritePicker.vue'
 import RewriteQuestionCard from '@/components/exam-rewrite/RewriteQuestionCard.vue'
 import RewriteRoundDialog from '@/components/exam-rewrite/RewriteRoundDialog.vue'
 import RewriteSolutionPanel from '@/components/exam-rewrite/RewriteSolutionPanel.vue'
+import { buildMistakeIndex, type MistakeLocation } from '@/components/exam-rewrite/mistakeIndex'
 import {
   buildReview, loadRecords, mergeRecords, mistakeTone, parseBackup, recordTimestamp, reviewQuestion,
   sampleMasteredChoices, sampleRounds, sampleYear, serializeRecords, storageKey, updateRecords,
@@ -30,7 +31,10 @@ const demo = computed(() => route.query.demo === '1')
 const saving = ref(false)
 const importFile = ref<HTMLInputElement>()
 const toolsMenu = ref<HTMLDetailsElement>()
-const activeSection = ref<'pending' | 'history'>('pending')
+const activeSection = ref<'pending' | 'history' | 'topics'>('pending')
+const closedBook = ref(false)
+const topicSearch = ref('')
+const targetLocation = ref<MistakeLocation>()
 const editor = ref<{
   year: number
   roundNumber: number
@@ -53,6 +57,11 @@ const choiceNumbers = computed(() => new Set(questions.value.filter(({ exam }) =
 const masteredChoices = computed(() => demo.value ? sampleMasteredChoices : records.value.masteredChoices.filter((entry) => entry.year === year.value))
 const review = computed(() => buildReview(yearRounds.value, choiceNumbers.value, masteredChoices.value))
 const history = computed(() => [...review.value.history].reverse())
+const mistakeIndex = computed(() => buildMistakeIndex(rounds.value))
+const visibleTopics = computed(() => {
+  const key = topicSearch.value.trim().toLocaleLowerCase()
+  return mistakeIndex.value.filter(({ name }) => name.toLocaleLowerCase().includes(key))
+})
 const remainingChoices = computed(() => review.value.pending.filter(({ number }) => byNumber.value.get(number)?.exam.questionType === 'choice'))
 const remainingEssays = computed(() => review.value.pending.filter(({ number }) => byNumber.value.get(number)?.exam.questionType !== 'choice'))
 const choiceJumpNumbers = computed(() => remainingChoices.value.map(({ number }) => number))
@@ -111,6 +120,7 @@ async function loadPaper() {
 }
 
 watch(year, loadPaper)
+watch([targetLocation, year, ready], openIndexedMistake, { flush: 'post' })
 onMounted(() => {
   refreshStorage()
   void loadYears()
@@ -123,6 +133,36 @@ function jumpToQuestion(number: number) {
   if (!target) return
   target.focus({ preventScroll: true })
   target.scrollIntoView({ block: 'start' })
+}
+
+function selectIndexedMistake(location: MistakeLocation) {
+  targetLocation.value = location
+  if (location.year !== year.value) void router.replace({ query: { year: String(location.year) } })
+}
+
+async function openIndexedMistake() {
+  const location = targetLocation.value
+  if (!location || location.year !== year.value || !ready.value) return
+  targetLocation.value = undefined
+  const pending = review.value.pending.find(({ number }) => number === location.number)
+  const visiblePart = pending && (!location.part || pending.parts.includes(location.part))
+  activeSection.value = visiblePart ? 'pending' : 'history'
+  await nextTick()
+  if (visiblePart) {
+    const part = location.part && document.getElementById(`rewrite-question-${location.number}`)
+      ?.querySelector<HTMLElement>(`[data-question-part="${location.part}"]`)
+    if (part) {
+      part.tabIndex = -1
+      part.focus({ preventScroll: true })
+      part.scrollIntoView({ block: 'start' })
+    } else jumpToQuestion(location.number)
+    return
+  }
+  const target = document.getElementById(`history-${location.roundId}-${location.number}`)
+  const details = target?.closest('details')
+  if (details) details.open = true
+  target?.focus({ preventScroll: true })
+  target?.scrollIntoView({ block: 'start' })
 }
 
 function closeTools(restoreFocus = false) {
@@ -316,6 +356,11 @@ function mistakeLabel(mistake: Mistake) {
         <button type="button" :aria-pressed="activeSection === 'history'" aria-controls="rewrite-history" @click="activeSection = 'history'">
           刷题记录<span v-if="history.length">{{ history.length }}</span>
         </button>
+        <button v-if="!demo" type="button" :aria-pressed="activeSection === 'topics'" aria-controls="rewrite-topics" @click="activeSection = 'topics'">错点索引</button>
+        <button
+          v-if="ready && activeSection === 'pending' && review.pending.length" type="button" class="closed-book-toggle"
+          :aria-pressed="closedBook" @click="closedBook = !closedBook"
+        >闭卷</button>
       </div>
 
       <p v-if="demo" class="notice">三刷示例 · 模拟记录</p>
@@ -335,7 +380,7 @@ function mistakeLabel(mistake: Mistake) {
           <h3>{{ allCorrect ? '这张卷已经全部掌握' : '当前已记录的错题都已处理' }}</h3>
         </div>
         <template v-else>
-          <div class="legend">
+          <div v-if="!closedBook" class="legend">
             <span class="legend-label">累计错次</span>
             <span v-for="(label, index) in ['错 1 次', '错 2 次', '错 3 次', '错 4 次及以上']" :key="label" class="mark" :data-rewrite-tone="mistakeTone(index + 1)">{{ label }}</span>
           </div>
@@ -344,14 +389,14 @@ function mistakeLabel(mistake: Mistake) {
             <RewriteQuestionCard
               v-for="mistake in remainingChoices" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)"
               :attempts="review.byQuestion.get(mistake.number) ?? []" :can-master="!demo && !storageError"
-              :mastering="removingChoices.has(mistake.number)" @master="masterChoice(mistake.number)"
+              :mastering="removingChoices.has(mistake.number)" :closed-book="closedBook" @master="masterChoice(mistake.number)"
             />
           </div>
           <div v-if="remainingEssays.length" class="question-group">
             <h3>大题 <span>{{ remainingEssays.length }} 道</span></h3>
             <RewriteQuestionCard
               v-for="mistake in remainingEssays" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)"
-              :attempts="review.byQuestion.get(mistake.number) ?? []"
+              :attempts="review.byQuestion.get(mistake.number) ?? []" :closed-book="closedBook"
             />
           </div>
         </template>
@@ -369,7 +414,7 @@ function mistakeLabel(mistake: Mistake) {
             </summary>
             <div class="history-body">
               <ul v-if="item.mistakes.length" class="history-errors">
-                <li v-for="mistake in item.mistakes" :key="mistake.number">
+                <li v-for="mistake in item.mistakes" :id="`history-${item.round.id}-${mistake.number}`" :key="mistake.number" tabindex="-1">
                   <div class="history-mistake">
                     <strong>第 {{ mistake.number }} 题</strong>
                     <template v-if="mistake.parts.length">
@@ -400,6 +445,27 @@ function mistakeLabel(mistake: Mistake) {
             </div>
           </details>
         </div>
+      </section>
+
+      <section v-if="!demo" v-show="activeSection === 'topics'" id="rewrite-topics" aria-labelledby="topics-heading">
+        <h2 id="topics-heading" class="sr-only">错点索引</h2>
+        <p v-if="!mistakeIndex.length" class="quiet-state">还没有错点标签。录入时加一行「错点」即可归档。</p>
+        <template v-else>
+          <input v-model="topicSearch" type="search" class="topic-search" aria-label="搜索错点" placeholder="搜索错点">
+          <p v-if="!visibleTopics.length" class="quiet-state">没有符合的错点。</p>
+          <details v-for="group in visibleTopics" :key="group.name" class="topic-row">
+            <summary>{{ group.name }} <span>{{ group.locations.length }} 处</span><ArrowDown aria-hidden="true" /></summary>
+            <div class="topic-locations">
+              <button
+                v-for="location in group.locations" :key="`${location.year}:${location.number}:${location.part}`"
+                type="button" @click="selectIndexedMistake(location)"
+              >
+                {{ location.year }} 年 · 第 {{ location.number }} 题<span v-if="location.part">（{{ location.part }}）</span>
+                <span v-if="location.count > 1" class="topic-count">错 {{ location.count }} 次</span>
+              </button>
+            </div>
+          </details>
+        </template>
       </section>
     </div>
 
@@ -472,6 +538,8 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 .paper-switch button:hover, .paper-switch button[aria-pressed="true"] { color: var(--rewrite-accent-dark); }
 .paper-switch button[aria-pressed="true"] { border-color: var(--rewrite-accent); font-weight: 680; }
 .paper-switch span { font-size: .76rem; font-variant-numeric: tabular-nums; }
+.paper-switch .closed-book-toggle { margin-inline-start: auto; padding-inline: 4px; }
+.paper-switch .closed-book-toggle[aria-pressed="true"] { color: var(--rewrite-accent-dark); }
 .notice { margin: 0 0 12px; color: var(--rewrite-muted); font-size: .84rem; }
 .notice.error { color: #9e2336; }
 .quiet-state { margin: 0; padding: 15px 0; color: var(--rewrite-muted); font-size: .91rem; }
@@ -503,6 +571,7 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 .history-body > p { margin: 2px 0 8px; }
 .history-errors { display: grid; gap: 7px; margin: 0 0 8px; padding: 0; list-style: none; }
 .history-errors li { padding-left: 11px; border-left: 2px solid var(--rewrite-line); }
+.history-errors li { scroll-margin-top: var(--rewrite-question-scroll-margin, 81px); }
 .history-mistake { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; color: var(--rewrite-ink); }
 .history-solution summary { display: list-item; width: fit-content; min-height: 44px; padding: 10px 2px; color: var(--rewrite-accent-dark); cursor: pointer; }
 .history-solution[open] { padding-bottom: 6px; }
@@ -510,6 +579,17 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 .history-errors p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .text-button { display: inline-flex; align-items: center; min-height: 44px; color: var(--rewrite-accent-dark); font-size: .85rem; font-weight: 650; }
 .text-button:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
+.topic-search { width: min(100%, 20rem); min-height: 44px; margin-bottom: 12px; padding-inline: 10px; border: 1px solid var(--rewrite-line-strong); border-radius: 7px; }
+.topic-row { border-bottom: 1px solid var(--rewrite-line); }
+.topic-row > summary { display: flex; align-items: center; gap: 10px; min-height: 49px; list-style: none; cursor: pointer; font-weight: 650; }
+.topic-row > summary::-webkit-details-marker { display: none; }
+.topic-row > summary span { margin-inline-start: auto; color: var(--rewrite-muted); font-size: .8rem; font-weight: 400; }
+.topic-row > summary svg { width: 15px; height: 15px; color: var(--rewrite-muted); }
+.topic-row[open] > summary svg { transform: rotate(180deg); }
+.topic-locations { display: flex; flex-wrap: wrap; gap: 5px; padding-bottom: 10px; }
+.topic-locations button { min-height: 44px; padding: 0 9px; border: 1px solid var(--rewrite-line); border-radius: 7px; color: var(--rewrite-accent-dark); font-size: .84rem; cursor: pointer; }
+.topic-locations button:hover { background: var(--rewrite-surface); }
+.topic-count { padding-inline-start: 5px; color: var(--rewrite-muted); font-size: .76rem; }
 @media (max-width: 800px) {
   .rewrite-page:has(.essay-jumps) { --rewrite-question-scroll-margin: 112px; }
   .nav-inner { flex-wrap: wrap; }

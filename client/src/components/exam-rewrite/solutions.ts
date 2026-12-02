@@ -1,6 +1,6 @@
 import type { ReviewMistake, ReviewQuestion } from './records'
 
-type SolutionSection = { part: number; markdown: string; figure?: string }
+type SolutionSection = { part: number; markdown: string; figure?: string; codeBasis?: string; needsOriginal?: boolean }
 
 function splitByQuestion(source: string, parts: number[]) {
   const body = source.trim().replace(/^(?:参考)?(?:答案|解析)\s*[:：]\s*/, '')
@@ -46,10 +46,18 @@ function figureFor(question: ReviewQuestion, part: number) {
 
 export function wrongSolutions(question: ReviewQuestion, mistake: ReviewMistake): SolutionSection[] {
   const { answer, explanation } = question.exam
-  const notes = new Map(mistake.solutions?.map(({ part, markdown }) => [part, markdown]) ?? [])
+  const notes = new Map(mistake.solutions?.map((solution) => [solution.part, solution]) ?? [])
+  const codePrompt = /(?:采用|使用|用)[^。\n]{0,44}(?:C\+\+|Java|程序设计语言)[^。\n]{0,28}(?:描述|实现|定义|注释)|(?:用|以)伪代码(?:描述|实现)|(?:请|要求)[^。\n]{0,55}(?:信号量[^。\n]{0,18}(?:实现|P[、，,]\s*V|wait\()|P[、，,]\s*V[^。\n]{0,18}操作)/
+  function personalSection(part: number, source: string): SolutionSection | undefined {
+    const own = notes.get(part)
+    const requiresOriginal = codePrompt.test(source) ||
+      question.exam.subQuestions?.some((sub) => sub.number === part && sub.tags.includes('编程实现'))
+    if (requiresOriginal && !own?.codeBasis) return { part, markdown: '', needsOriginal: true }
+    return own
+  }
   if (!mistake.parts.length) {
-    const whole = notes.get(0)
-    if (whole) return [{ part: 0, markdown: whole }]
+    const whole = personalSection(0, question.stem)
+    if (whole) return [whole]
     if (question.parts.length) return []
     const combined = [...new Set([answer, explanation].filter(Boolean))].join('\n\n')
     return combined ? [{ part: 0, markdown: combined }] : []
@@ -60,7 +68,8 @@ export function wrongSolutions(question: ReviewQuestion, mistake: ReviewMistake)
   const explanationByPart = splitByQuestion(explanation ?? '', knownParts)
   const selected = new Set(mistake.parts)
   return mistake.parts.map((part) => {
-    const ownSolution = notes.get(part)
+    const ownSolution = personalSection(part, question.parts.find(({ number }) => number === part)?.text ?? '')
+    if (ownSolution?.needsOriginal) return ownSolution
     const excerpts = mistake.excerpts?.filter((entry) => entry.part === part) ?? []
     const groupOnly = question.exam.year === 2021 && question.exam.number === 44 && part === 2 &&
       excerpts.length > 0 && excerpts.every(({ text }) => text.includes('组号') && !text.includes('标记'))
@@ -69,8 +78,11 @@ export function wrongSolutions(question: ReviewQuestion, mistake: ReviewMistake)
       : [...new Set([answerByPart.get(part), explanationByPart.get(part)].filter(Boolean))].join('\n\n')
     return {
       part,
-      markdown: ownSolution ?? withoutOtherParts(builtIn, selected),
-      figure: ownSolution && /!\[|<img\s|^\s*\|.*\|/m.test(ownSolution) ? undefined : figureFor(question, part),
+      markdown: ownSolution?.markdown ?? withoutOtherParts(builtIn, selected),
+      codeBasis: ownSolution?.codeBasis,
+      figure: ownSolution?.figure ?? (
+        ownSolution && /!\[|<img\s|^\s*\|.*\|/m.test(ownSolution.markdown) ? undefined : figureFor(question, part)
+      ),
     }
   })
 }

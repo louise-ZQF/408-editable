@@ -2,8 +2,16 @@ import type { Exam } from '@/types'
 import { containsExamExcerpt, normalizeExamExcerpt } from '@/components/exams-page/examTextHighlights'
 
 export type MistakeExcerpt = { part: number; text: string }
-export type MistakeSolution = { part: number; markdown: string }
-export type Mistake = { number: number; parts: number[]; note: string; excerpts?: MistakeExcerpt[]; solutions?: MistakeSolution[] }
+export type MistakeSolution = { part: number; markdown: string; codeBasis?: string; figure?: string }
+export type MistakeTopic = { part: number; name: string }
+export type Mistake = {
+  number: number
+  parts: number[]
+  note: string
+  excerpts?: MistakeExcerpt[]
+  solutions?: MistakeSolution[]
+  topics?: MistakeTopic[]
+}
 export type RoundScope = 'paper' | 'remaining'
 export type RewriteRound = {
   id: string
@@ -34,6 +42,7 @@ export const noteLimit = 800
 export const excerptLimit = 240
 const maxExcerpts = 12
 const solutionLimit = 5000
+const topicLimit = 30
 
 export function reviewQuestion(exam: Exam): ReviewQuestion {
   const question: ReviewQuestion = { exam, stem: exam.stem, parts: [] }
@@ -136,7 +145,7 @@ export function verifyExcerpt(source: string, excerpt: string) {
 export function parseMistakes(input: string, questions: ReviewQuestion[]): Mistake[] {
   const byNumber = new Map(questions.map((question) => [question.exam.number, question]))
   const lines = input.split(/\r?\n/)
-  const isDetailLine = (line: string) => /^\s*(?:原文|错因|解析)\s*[:：]/.test(line)
+  const isDetailLine = (line: string) => /^\s*(?:原文|错因|解析|原答|错点|未作答)\s*[:：]/.test(line)
   const tokens = lines.filter((line) => !isDetailLine(line))
     .map((line) => line.normalize('NFKC'))
     .map((line) => line.replace(/^\s*(?:选择题?|大题|综合题|错题)\s*:/, '').trim())
@@ -178,9 +187,10 @@ export function parseMistakes(input: string, questions: ReviewQuestion[]): Mista
     const excerpts = mergeExcerpts(previous?.excerpts ?? [], [{ part: partNumber, text }])
     mistakes.set(number, { number, parts, excerpts, note: '' })
   }
-  for (const line of lines.filter((line) => /^\s*(?:错因|解析)\s*[:：]/.test(line))) {
-    const match = /^\s*(错因|解析)\s*[:：]\s*(\d+)\s*(?:[（(]([1-9]\d?)[）)])?\s*「(.+)」\s*$/.exec(line)
-    if (!match) throw new Error('错因或解析请各占一行，例如：错因：44「把两种位号记反了」')
+  const codeBases: { mistake: Mistake; part: number; text: string }[] = []
+  for (const line of lines.filter((line) => /^\s*(?:错因|解析|原答|错点)\s*[:：]/.test(line))) {
+    const match = /^\s*(错因|解析|原答|错点)\s*[:：]\s*(\d+)\s*(?:[（(]([1-9]\d?)[）)])?\s*「(.+)」\s*$/.exec(line)
+    if (!match) throw new Error('每条内容请单独写一行，例如：错因：44「把两种位号记反了」')
     const [, kind, number, subquestion, raw] = match
     const mistake = mistakes.get(Number(number))
     const part = subquestion ? Number(subquestion) : 0
@@ -195,14 +205,48 @@ export function parseMistakes(input: string, questions: ReviewQuestion[]): Mista
       mistake.note = note
       continue
     }
-    if (!part && mistake.parts.length) throw new Error(`请给第 ${number} 题的解析注明小问编号。`)
-    const solutions = new Map((mistake.solutions ?? []).map((item) => [item.part, item.markdown]))
-    const markdown = [solutions.get(part), text].filter(Boolean).join('\n\n')
+    if (kind === '错点') {
+      if (text.length > topicLimit || text.includes('\n')) throw new Error('每条错点请写成简短的考点名称。')
+      const topics = mistake.topics ??= []
+      if (!topics.some((entry) => entry.part === part && entry.name === text)) topics.push({ part, name: text })
+      continue
+    }
+    if (!part && mistake.parts.length) throw new Error(`请给第 ${number} 题的${kind}注明小问编号。`)
+    if (kind === '原答') {
+      if (text.length > solutionLimit) throw new Error(`第 ${number} 题的原答超过 ${solutionLimit} 字。`)
+      codeBases.push({ mistake, part, text })
+      continue
+    }
+    const solutions = mistake.solutions ??= []
+    const existing = solutions.find((item) => item.part === part)
+    const markdown = [existing?.markdown, text].filter(Boolean).join('\n\n')
     if (markdown.length > solutionLimit) throw new Error(`第 ${number} 题的单条解析超过 ${solutionLimit} 字。`)
-    solutions.set(part, markdown)
-    mistake.solutions = [...solutions].map(([part, markdown]) => ({ part, markdown }))
+    if (existing) existing.markdown = markdown
+    else solutions.push({ part, markdown })
+  }
+  for (const { mistake, part, text } of codeBases) {
+    const solution = mistake.solutions?.find((item) => item.part === part)
+    if (!solution) throw new Error(`请为第 ${mistake.number} 题的原答附上一条对应的解析。`)
+    solution.codeBasis = text
   }
   return [...mistakes.values()].sort((a, b) => a.number - b.number)
+}
+
+export function parseUnattempted(input: string, questions: ReviewQuestion[]) {
+  const numbers = new Set<number>()
+  for (const line of input.normalize('NFKC').split(/\r?\n/)) {
+    const match = /^\s*未作答\s*:\s*(.*)$/.exec(line)
+    if (!match || match[1] === '无') continue
+    const entries = match[1].trim().split(/[、,\s]+/)
+    for (const entry of entries) {
+      const number = Number(entry)
+      if (!/^\d+$/.test(entry) || !questions.some(({ exam }) => exam.number === number)) {
+        throw new Error('未作答只填本轮批改范围内的题号，例如：未作答：41、43')
+      }
+      numbers.add(number)
+    }
+  }
+  return [...numbers]
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -239,12 +283,18 @@ function isRound(value: unknown): value is RewriteRound {
         excerpt.text.length <= excerptLimit)) return false
       if (new Set(excerpts.map(({ part, text }) => `${part}:${normalizeExamExcerpt(text)}`)).size !== excerpts.length) return false
     }
-    const { solutions } = mistake
+    const { solutions, topics } = mistake
+    if (topics !== undefined && (!Array.isArray(topics) || !topics.every((topic: unknown) =>
+      isObject(topic) && typeof topic.part === 'number' && (topic.part === 0 || parts.includes(topic.part)) &&
+      typeof topic.name === 'string' && Boolean(topic.name.trim()) && topic.name.length <= topicLimit))) return false
     if (solutions !== undefined && (!Array.isArray(solutions) || !solutions.every((solution: unknown) =>
       isObject(solution) && typeof solution.part === 'number' &&
       (parts.length ? parts.includes(solution.part) : solution.part === 0) &&
       typeof solution.markdown === 'string' && Boolean(solution.markdown.trim()) &&
-      solution.markdown.length <= solutionLimit) ||
+      solution.markdown.length <= solutionLimit && (solution.figure === undefined ||
+        (typeof solution.figure === 'string' && Boolean(solution.figure.trim()) && solution.figure.length <= solutionLimit)) &&
+      (solution.codeBasis === undefined ||
+        (typeof solution.codeBasis === 'string' && Boolean(solution.codeBasis.trim()) && solution.codeBasis.length <= solutionLimit))) ||
       new Set(solutions.map(({ part }) => part)).size !== solutions.length)) return false
     seen.add(mistake.number)
     return true
