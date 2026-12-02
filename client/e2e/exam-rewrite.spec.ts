@@ -43,13 +43,22 @@ test('重刷错题逐轮保存，单独标记小问，第四次错仍计数，�
     }
     await saveRound(page)
     await expect(essay.locator('.parts-preview').getByText(`第 2 问 · 错 ${number} 次`)).toHaveAttribute('data-rewrite-tone', tone)
+    if (number === 2) {
+      const retained = pending.getByRole('article', { name: '第 24 题' })
+      await expect(retained.getByText('已做对 · 待确认')).toBeVisible()
+      await pending.getByRole('button', { name: '删除第 8 题' }).click()
+      await retained.getByRole('button', { name: '删除第 24 题' }).click()
+    }
     await expect(pending.getByRole('article', { name: '第 24 题' })).toHaveCount(0)
   }
 
+  await essay.getByRole('button', { name: '错因', exact: true }).click()
+  await expect(essay.locator('.question-note')).toContainText('把小端和大端写反了。')
+  await expect(essay.locator('.question-note header strong')).toHaveText(['第 1 刷', '第 2 刷', '第 3 刷', '第 4 刷'])
   await page.reload()
   await page.getByRole('button', { name: '记录第 5 刷' }).click()
   await saveRound(page)
-  await expect(pending.getByText('这张卷已经全部做对')).toBeVisible()
+  await expect(pending.getByText('这张卷已经全部掌握')).toBeVisible()
   await expect(page.getByRole('progressbar')).toHaveAttribute('value', '47')
   await page.getByRole('button', { name: /^刷题记录/ }).click()
   const history = page.getByRole('region', { name: '刷题记录' })
@@ -71,7 +80,11 @@ test('演示与个人数据隔离，手机可用，支持编辑最近一轮和�
   const pending = page.getByRole('region', { name: '待重刷' })
   await expect(pending.getByText('第 3 问 · 错 3 次')).toBeVisible()
   await page.getByLabel('跳到错题').selectOption('42')
-  await expect(pending.getByRole('article', { name: '第 42 题' })).toBeFocused()
+  const essay = pending.getByRole('article', { name: '第 42 题' })
+  await expect(essay).toBeFocused()
+  await essay.getByRole('button', { name: '错题讲解' }).click()
+  await expect(essay.locator('.solution h5')).toHaveText(['第 1 问', '第 3 问'])
+  await expect(essay.locator('.solution figure')).toHaveCount(2)
   const bounds = await page.evaluate(() => ({ screen: innerWidth, content: document.documentElement.scrollWidth }))
   expect(bounds.content).toBeLessThanOrEqual(bounds.screen)
   await page.getByRole('button', { name: '返回我的记录' }).click()
@@ -82,7 +95,7 @@ test('演示与个人数据隔离，手机可用，支持编辑最近一轮和�
   await page.getByRole('button', { name: '选择题第 8 题' }).click()
   await saveRound(page)
   await page.getByRole('button', { name: /^刷题记录/ }).click()
-  await page.locator('.history-round summary').click()
+  await page.locator('.history-round > summary').click()
   await page.getByRole('button', { name: '编辑本轮' }).click()
   await page.getByRole('button', { name: '选择题第 8 题' }).click()
   await page.getByRole('button', { name: '选择题第 9 题' }).click()
@@ -132,15 +145,71 @@ test('将 2021 年 TLB 题的原文半句标色，其他原文保持原色，重
   await expect(fragment).toHaveCSS('color', 'rgb(165, 34, 56)')
   await expect(part.locator('p')).toHaveCSS('color', 'rgb(33, 41, 35)')
   await expect(stem.locator('mark')).toHaveCount(1)
+  await page.getByRole('button', { name: '错题讲解' }).click()
+  const solution = page.locator('.solution')
+  await expect(solution.locator('h5')).toHaveText(['第 2 问'])
+  await expect(solution).toContainText('第 14～12 位')
+  await expect(solution).not.toContainText('TLB 标记 15 位')
+  await expect(solution.locator('figure')).toContainText('A₁₄ A₁₃ A₁₂')
 
   await page.reload()
   await expect(fragment).toHaveText('哪几位是 TLB 组号？')
   await page.getByRole('button', { name: '记录第 2 刷' }).click()
   await page.getByText('批量粘贴错题', { exact: true }).click()
-  await page.locator('#rewrite-batch').fill('原文：44(2)「哪几位是 TLB 组号?」')
+  await page.locator('#rewrite-batch').fill([
+    '原文：44(2)「哪几位是 TLB 组号?」',
+    '错因：44(2)「忘了给页内偏移预留低位」',
+    '解析：44(2)「**答案**：第 14 到 12 位。⏎**讲解**：从第 12 位起数三位。⏎![组号图](/notes/tlb-cache-address-fields.png)」',
+  ].join('\n'))
   await saveRound(page)
   await expect(fragment).toHaveCSS('color', 'rgb(97, 50, 152)')
   await page.getByRole('button', { name: /^刷题记录/ }).click()
-  await page.locator('.history-round summary').filter({ hasText: '第 2 刷' }).click()
-  await expect(page.locator('.history-round[open] .history-excerpt')).toContainText('错 2 次')
+  await page.locator('.history-round > summary').filter({ hasText: '第 2 刷' }).click()
+  const round = page.locator('.history-round[open]')
+  await expect(round.locator('.history-excerpt')).toContainText('错 2 次')
+  await expect(round).toContainText('忘了给页内偏移预留低位')
+  await round.getByText('错题讲解', { exact: true }).click()
+  await expect(round.getByText('从第 12 位起数三位。')).toBeVisible()
+  await expect(round.getByRole('img', { name: '组号图' })).toBeVisible()
+})
+
+
+test('旧版已做对的选择题等待手动删除，历史仍保存，再次做错后重新出现', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('408-exam-rewrite-v1')) return
+    localStorage.setItem('408-exam-rewrite-v1', JSON.stringify({
+      version: 1,
+      rounds: [
+        {
+          id: 'round-1', year: 2024, date: '2026-11-29T10:00:00Z', updatedAt: '2026-11-29T10:00:00Z',
+          scope: 'paper', checked: Array.from({ length: 47 }, (_, index) => index + 1),
+          mistakes: [{ number: 24, parts: [], note: '首刷看漏否定词。' }],
+        },
+        {
+          id: 'round-2', year: 2024, date: '2026-11-30T10:00:00Z', updatedAt: '2026-11-30T10:00:00Z',
+          scope: 'remaining', checked: [24], mistakes: [],
+        },
+      ],
+    }))
+  })
+  await page.goto('/#/exam-rewrite?year=2024')
+  const question = page.getByRole('article', { name: '第 24 题' })
+  await expect(question.getByText('已做对 · 待确认')).toBeVisible()
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '46')
+  await question.getByRole('button', { name: '删除第 24 题' }).click()
+  await expect(question).toHaveCount(0)
+  await page.reload()
+  await expect(page.getByRole('progressbar')).toHaveAttribute('value', '47')
+  await expect(question).toHaveCount(0)
+  await page.getByRole('button', { name: /^刷题记录/ }).click()
+  await page.locator('.history-round > summary').filter({ hasText: '第 1 刷' }).click()
+  await expect(page.getByText('首刷看漏否定词。')).toBeVisible()
+  await page.getByRole('button', { name: '记录第 3 刷' }).click()
+  await page.getByRole('button', { name: '选择题第 24 题' }).click()
+  await page.getByText('写错因（选填）', { exact: true }).click()
+  await page.getByRole('textbox', { name: '第 24 题错因' }).fill('三刷混淆进程终止条件。')
+  await saveRound(page)
+  await question.getByRole('button', { name: '错因', exact: true }).click()
+  await expect(question.locator('.question-note header strong')).toHaveText(['第 1 刷', '第 3 刷'])
+  await expect(question.getByText('三刷混淆进程终止条件。')).toBeVisible()
 })

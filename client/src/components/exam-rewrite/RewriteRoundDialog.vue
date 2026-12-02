@@ -33,6 +33,9 @@ const pasteInstructions = `请按我给出的 408 真题年份和刷题轮次，
 选择：8、19
 大题：44(2)、46(1)(3)
 原文：44(2)「哪几位是 TLB 组号？」
+错因：44(2)「从页内偏移里取了组号。」
+解析：44(2)「**答案**：虚拟地址第 14～12 位。⏎**讲解**：页内偏移占低 12 位，8 组需要 3 位，所以从第 12 位起取 3 位。⏎![TLB 组号位置](可直接打开的图片网址)」
+错因写我这一刷实际错在哪里。解析只给错题或错的小问，先写答案，再写关键步骤，并配对应图。错的是半句话时，只解释那半句。图用 Markdown 图片语法，可用能直接打开的 HTTPS 图片网址；可用 Markdown 表格画位段图、探测表等。有图和解析时一起写进解析行，需要换行时用 ⏎，或把同一小问的答案、讲解和配图分别写成多条解析行。
 没有小问编号时，格式改为 原文：44「题干原文」。
 某一类全对时，在该行写「无」。只有整道大题没全对、又不清楚具体错在哪一问时，才只写大题题号。整轮全对时可写「本轮全对」。
 网页录入时，先选择年份和本轮做过的范围，再将题号粘贴到「批量粘贴错题」。只有确认该范围内所有题都批改完毕后，才勾选并保存本轮。`
@@ -70,6 +73,7 @@ function toggle(number: number, part?: number) {
   if (next.length) errors.value.set(number, {
     number, parts: next, note: previous?.note ?? '',
     excerpts: previous?.excerpts?.filter((excerpt) => !excerpt.part || next.includes(excerpt.part)),
+    solutions: previous?.solutions?.filter((solution) => next.includes(solution.part)),
   })
   else errors.value.delete(number)
 }
@@ -115,7 +119,12 @@ function applyBatch() {
       const previous = next.get(mistake.number)
       const parts = [...new Set([...(previous?.parts ?? []), ...mistake.parts])].sort((a, b) => a - b)
       const excerpts = mergeExcerpts(previous?.excerpts ?? [], mistake.excerpts ?? [])
-      next.set(mistake.number, { ...mistake, parts, excerpts, note: previous?.note ?? '' })
+      const solutions = new Map((previous?.solutions ?? []).map((solution) => [solution.part, solution]))
+      for (const solution of mistake.solutions ?? []) solutions.set(solution.part, solution)
+      next.set(mistake.number, {
+        ...mistake, parts, excerpts, note: mistake.note || previous?.note || '',
+        solutions: [...solutions.values()].filter((solution) => parts.length ? parts.includes(solution.part) : solution.part === 0),
+      })
     }
     errors.value = next
     batch.value = ''
@@ -174,7 +183,7 @@ function save() {
 
         <details class="batch">
           <summary>批量粘贴错题</summary>
-          <label for="rewrite-batch">粘贴本轮错题。大题可用括号写错的小问，并另起一行写「原文」标记。</label>
+          <label for="rewrite-batch">粘贴本轮错题。大题用括号写错的小问，可另起一行添加原文、错因或解析。</label>
           <textarea
             id="rewrite-batch" v-model="batch" rows="3"
             placeholder="选择：8、19&#10;大题：44(2)、46(1)(3)&#10;原文：44(2)「哪几位是 TLB 组号？」"

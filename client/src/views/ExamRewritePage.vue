@@ -5,17 +5,21 @@ import { useRoute, useRouter } from 'vue-router'
 import { getExamManifest, getExamPaper } from '@/services/examRepository'
 import RewriteQuestionCard from '@/components/exam-rewrite/RewriteQuestionCard.vue'
 import RewriteRoundDialog from '@/components/exam-rewrite/RewriteRoundDialog.vue'
+import RewriteSolutionPanel from '@/components/exam-rewrite/RewriteSolutionPanel.vue'
 import {
-  buildReview, loadRounds, mergeRounds, mistakeTone, parseBackup, reviewQuestion, sampleRounds,
-  sampleYear, serializeRounds, storageKey, updateRounds, type Mistake, type ReviewQuestion,
-  type RewriteRound, type RoundScope,
+  buildReview, loadRecords, mergeRecords, mistakeTone, parseBackup, recordTimestamp, reviewQuestion,
+  sampleMasteredChoices, sampleRounds, sampleYear, serializeRecords, storageKey, updateRecords,
+  type Mistake, type ReviewQuestion, type RewriteRecords, type RewriteRound, type RoundScope,
 } from '@/components/exam-rewrite/records'
 
 const router = useRouter()
 const route = useRoute()
 const years = ref<number[]>([])
 const questions = ref<ReviewQuestion[]>([])
-const rounds = ref<RewriteRound[]>([])
+const records = ref<RewriteRecords>({ rounds: [], masteredChoices: [] })
+const rounds = computed(() => records.value.rounds)
+const removingChoices = ref(new Set<number>())
+const openedSolutions = ref(new Set<string>())
 const loading = ref(true)
 const loadError = ref('')
 const feedback = ref('')
@@ -43,23 +47,25 @@ const selectedYear = computed(() => {
 })
 const year = computed(() => demo.value && years.value.includes(sampleYear) ? sampleYear : selectedYear.value)
 const yearRounds = computed(() => demo.value ? sampleRounds : rounds.value.filter((round) => round.year === year.value))
-const review = computed(() => buildReview(yearRounds.value))
-const history = computed(() => review.value.history.map((item, index) => ({ ...item, number: index + 1 })).reverse())
 const byNumber = computed(() => new Map(questions.value.map((question) => [question.exam.number, question])))
+const choiceNumbers = computed(() => new Set(questions.value.filter(({ exam }) => exam.questionType === 'choice').map(({ exam }) => exam.number)))
+const masteredChoices = computed(() => demo.value ? sampleMasteredChoices : records.value.masteredChoices.filter((entry) => entry.year === year.value))
+const review = computed(() => buildReview(yearRounds.value, choiceNumbers.value, masteredChoices.value))
+const history = computed(() => [...review.value.history].reverse())
 const remainingChoices = computed(() => review.value.pending.filter(({ number }) => byNumber.value.get(number)?.exam.questionType === 'choice'))
 const remainingEssays = computed(() => review.value.pending.filter(({ number }) => byNumber.value.get(number)?.exam.questionType !== 'choice'))
 const ready = computed(() => !loading.value && !loadError.value && questions.value.length > 0)
-const correctCount = computed(() => {
+const masteredCount = computed(() => {
   const checked = new Set(yearRounds.value.flatMap((round) => round.checked))
-  const wrong = new Set(review.value.pending.map(({ number }) => number))
-  return questions.value.filter(({ exam }) => checked.has(exam.number) && !wrong.has(exam.number)).length
+  const remaining = new Set(review.value.pending.map(({ number }) => number))
+  return questions.value.filter(({ exam }) => checked.has(exam.number) && !remaining.has(exam.number)).length
 })
-const allCorrect = computed(() => ready.value && correctCount.value === questions.value.length && review.value.pending.length === 0)
+const allCorrect = computed(() => ready.value && masteredCount.value === questions.value.length && review.value.pending.length === 0)
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
 
 function refreshStorage() {
   try {
-    rounds.value = loadRounds()
+    records.value = loadRecords()
     storageError.value = ''
   } catch {
     storageError.value = '读取本机刷题记录失败。请检查浏览器存储设置。'
@@ -166,23 +172,22 @@ async function saveRound(scope: RoundScope, checked: number[], mistakes: Mistake
   saving.value = true
   saveError.value = ''
   try {
-    const previousTime = session.base ? Date.parse(session.base.updatedAt) : 0
-    const timestamp = new Date(Math.max(Date.now(), previousTime + 1)).toISOString()
-    const round: RewriteRound = {
-      id: session.editing?.id ?? crypto.randomUUID(),
-      year: session.year,
-      date: session.editing?.date ?? timestamp,
-      updatedAt: timestamp,
-      scope,
-      checked,
-      mistakes,
-    }
-    rounds.value = await updateRounds((current) => {
-      const latest = current.filter((entry) => entry.year === session.year).at(-1)
+    records.value = await updateRecords((current) => {
+      const latest = current.rounds.filter((entry) => entry.year === session.year).at(-1)
       if (latest?.id !== session.base?.id || latest?.updatedAt !== session.base?.updatedAt) {
         throw new Error('这一年的记录在另一处有了更新。请关闭录入窗口，重新打开后再保存。')
       }
-      return mergeRounds(current, [round])
+      const timestamp = recordTimestamp(current, session.year)
+      const round: RewriteRound = {
+        id: session.editing?.id ?? crypto.randomUUID(),
+        year: session.year,
+        date: session.editing?.date ?? timestamp,
+        updatedAt: timestamp,
+        scope,
+        checked,
+        mistakes,
+      }
+      return mergeRecords(current, { rounds: [round], masteredChoices: [] })
     })
     editor.value = undefined
     activeSection.value = 'pending'
@@ -194,8 +199,31 @@ async function saveRound(scope: RoundScope, checked: number[], mistakes: Mistake
   }
 }
 
+async function masterChoice(number: number) {
+  const currentYear = year.value
+  const lastWrongAt = review.value.byQuestion.get(number)?.at(-1)?.date
+  if (demo.value || !currentYear || !lastWrongAt || !choiceNumbers.value.has(number) || removingChoices.value.has(number)) return
+  removingChoices.value.add(number)
+  try {
+    records.value = await updateRecords((current) => {
+      const latestWrong = current.rounds.filter((round) => round.year === currentYear &&
+        round.mistakes.some((mistake) => mistake.number === number)).at(-1)
+      if (latestWrong?.date !== lastWrongAt) throw new Error('这题的记录已更新，请再确认后删除。')
+      return mergeRecords(current, {
+        rounds: [],
+        masteredChoices: [{ year: currentYear, number, at: recordTimestamp(current, currentYear) }],
+      })
+    })
+    feedback.value = `第 ${number} 题已学会，历次错因保存在刷题记录里。`
+  } catch (error) {
+    feedback.value = error instanceof Error && error.message.startsWith('这题') ? error.message : '掌握状态保存失败，请重试。'
+  } finally {
+    removingChoices.value.delete(number)
+  }
+}
+
 function exportBackup() {
-  const url = URL.createObjectURL(new Blob([serializeRounds(rounds.value)], { type: 'application/json' }))
+  const url = URL.createObjectURL(new Blob([serializeRecords(records.value)], { type: 'application/json' }))
   const link = document.createElement('a')
   link.href = url
   link.download = '408-真题重刷备份.json'
@@ -210,7 +238,7 @@ async function restoreBackup(event: Event) {
   input.value = ''
   if (!file) return
   feedback.value = ''
-  let incoming: RewriteRound[]
+  let incoming: RewriteRecords
   try {
     incoming = parseBackup(await file.text())
   } catch {
@@ -218,11 +246,16 @@ async function restoreBackup(event: Event) {
     return
   }
   try {
-    rounds.value = await updateRounds((current) => mergeRounds(current, incoming))
-    feedback.value = `已合并备份中的 ${incoming.length} 轮记录。`
+    records.value = await updateRecords((current) => mergeRecords(current, incoming))
+    feedback.value = `已合并备份中的 ${incoming.rounds.length} 轮记录。`
   } catch {
     feedback.value = '备份写入失败，请检查浏览器存储空间后重试。'
   }
+}
+
+function toggleHistorySolution(event: Event, key: string) {
+  if ((event.currentTarget as HTMLDetailsElement).open) openedSolutions.value.add(key)
+  else openedSolutions.value.delete(key)
 }
 
 function mistakeLabel(mistake: Mistake) {
@@ -269,14 +302,14 @@ function mistakeLabel(mistake: Mistake) {
           <input ref="importFile" type="file" accept=".json,application/json" hidden @change="restoreBackup" />
         </div>
       </div>
-      <progress v-if="ready" :value="correctCount" :max="questions.length" aria-label="整卷正确题数" />
+      <progress v-if="ready" :value="masteredCount" :max="questions.length" aria-label="整卷已掌握题数" />
     </header>
 
     <div class="rewrite-shell">
       <header class="paper-heading">
         <h1>{{ year ? `${year} 年 408 真题重刷` : '408 真题重刷' }}</h1>
         <span v-if="ready && yearRounds.length" class="paper-progress">
-          {{ allCorrect ? '整卷已全对' : '已做对' }} <strong>{{ correctCount }} / {{ questions.length }}</strong> 题
+          {{ allCorrect ? '整卷已掌握' : '已掌握' }} <strong>{{ masteredCount }} / {{ questions.length }}</strong> 题
         </span>
       </header>
       <div class="paper-switch" role="group" aria-label="重刷视图">
@@ -302,7 +335,7 @@ function mistakeLabel(mistake: Mistake) {
         <p v-else-if="!yearRounds.length" class="quiet-state">这张卷还没有刷题记录。</p>
         <div v-else-if="!review.pending.length" class="quiet-state empty success">
           <CircleCheck v-if="allCorrect" aria-hidden="true" />
-          <h3>{{ allCorrect ? '这张卷已经全部做对' : '当前已记录的错题都已做对' }}</h3>
+          <h3>{{ allCorrect ? '这张卷已经全部掌握' : '当前已记录的错题都已处理' }}</h3>
         </div>
         <template v-else>
           <div class="legend">
@@ -311,11 +344,18 @@ function mistakeLabel(mistake: Mistake) {
           </div>
           <div v-if="remainingChoices.length" class="question-group">
             <h3>选择题 <span>{{ remainingChoices.length }} 道</span></h3>
-            <RewriteQuestionCard v-for="mistake in remainingChoices" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)" />
+            <RewriteQuestionCard
+              v-for="mistake in remainingChoices" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)"
+              :attempts="review.byQuestion.get(mistake.number) ?? []" :can-master="!demo && !storageError"
+              :mastering="removingChoices.has(mistake.number)" @master="masterChoice(mistake.number)"
+            />
           </div>
           <div v-if="remainingEssays.length" class="question-group">
             <h3>大题 <span>{{ remainingEssays.length }} 道</span></h3>
-            <RewriteQuestionCard v-for="mistake in remainingEssays" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)" />
+            <RewriteQuestionCard
+              v-for="mistake in remainingEssays" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)"
+              :attempts="review.byQuestion.get(mistake.number) ?? []"
+            />
           </div>
         </template>
       </section>
@@ -346,6 +386,16 @@ function mistakeLabel(mistake: Mistake) {
                     · 错 {{ excerpt.times }} 次
                   </p>
                   <p v-if="mistake.note">{{ mistake.note }}</p>
+                  <details
+                    v-if="byNumber.has(mistake.number)" class="history-solution"
+                    @toggle="toggleHistorySolution($event, `${item.round.id}:${mistake.number}`)"
+                  >
+                    <summary>错题讲解</summary>
+                    <RewriteSolutionPanel
+                      v-if="openedSolutions.has(`${item.round.id}:${mistake.number}`)"
+                      :question="byNumber.get(mistake.number)" :mistake="mistake"
+                    />
+                  </details>
                 </li>
               </ul>
               <p v-else>本轮批改的 {{ item.round.checked.length }} 道题全部做对。</p>
@@ -455,6 +505,8 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 .history-errors { display: grid; gap: 7px; margin: 0 0 8px; padding: 0; list-style: none; }
 .history-errors li { padding-left: 11px; border-left: 2px solid var(--rewrite-line); }
 .history-mistake { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 9px; color: var(--rewrite-ink); }
+.history-solution summary { display: list-item; width: fit-content; min-height: 44px; padding: 10px 2px; color: var(--rewrite-accent-dark); cursor: pointer; }
+.history-solution[open] { padding-bottom: 6px; }
 .history-excerpt mark { color: var(--tone); background: transparent; }
 .history-errors p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .text-button { display: inline-flex; align-items: center; min-height: 44px; color: var(--rewrite-accent-dark); font-size: .85rem; font-weight: 650; }

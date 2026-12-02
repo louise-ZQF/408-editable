@@ -1,11 +1,19 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { Document, View } from '@element-plus/icons-vue'
+import { Delete, Document, View } from '@element-plus/icons-vue'
 import type { ExamTextHighlight } from '@/components/exams-page/examTextHighlights'
 import ExamMarkdown from '@/components/exams-page/ExamMarkdown.vue'
-import { mistakeTone, type ReviewMistake, type ReviewQuestion } from './records'
+import { mistakeTone, type QuestionMistakeAttempt, type ReviewMistake, type ReviewQuestion } from './records'
+import RewriteSolutionPanel from './RewriteSolutionPanel.vue'
 
-const props = defineProps<{ mistake: ReviewMistake; question?: ReviewQuestion }>()
+const props = defineProps<{
+  mistake: ReviewMistake & { corrected: boolean }
+  question?: ReviewQuestion
+  attempts: QuestionMistakeAttempt[]
+  canMaster?: boolean
+  mastering?: boolean
+}>()
+const emit = defineEmits<{ master: [] }>()
 
 const openPanel = ref<'note' | 'answer'>()
 const partHighlights = computed(() => {
@@ -48,27 +56,44 @@ const partHighlights = computed(() => {
     </div>
     <div class="question-actions">
       <button
-        v-if="mistake.note" type="button" :aria-expanded="openPanel === 'note'"
+        v-if="attempts.length" type="button" :aria-expanded="openPanel === 'note'"
         :aria-controls="`rewrite-note-${mistake.number}`"
         @click="openPanel = openPanel === 'note' ? undefined : 'note'"
       ><Document aria-hidden="true" />错因</button>
       <button
-        v-if="question?.exam.answer || question?.exam.explanation" type="button" :aria-expanded="openPanel === 'answer'"
+        v-if="question" type="button" :aria-expanded="openPanel === 'answer'"
         :aria-controls="`rewrite-answer-${mistake.number}`"
         @click="openPanel = openPanel === 'answer' ? undefined : 'answer'"
-      ><View aria-hidden="true" />参考答案</button>
+      ><View aria-hidden="true" />错题讲解</button>
+      <button
+        v-if="canMaster" type="button" class="master-choice" :disabled="mastering"
+        :aria-label="`删除第 ${mistake.number} 题`" title="标记为学会，移出待重刷" @click="emit('master')"
+      ><Delete aria-hidden="true" />删除</button>
       <div v-if="mistake.parts.length" class="parts-preview">
         <span v-for="part in mistake.parts" :key="part" :data-rewrite-tone="mistakeTone(mistake.partTimes[part])">
           第 {{ part }} 问 · 错 {{ mistake.partTimes[part] }} 次
         </span>
       </div>
-      <span class="question-mark" :data-rewrite-tone="mistakeTone(mistake.times)">错 {{ mistake.times }} 次</span>
+      <span v-if="mistake.corrected" class="question-mark pending-mastery">已做对 · 待确认</span>
+      <span v-else class="question-mark" :data-rewrite-tone="mistakeTone(mistake.times)">错 {{ mistake.times }} 次</span>
     </div>
-    <p v-if="mistake.note && openPanel === 'note'" :id="`rewrite-note-${mistake.number}`" class="question-note">{{ mistake.note }}</p>
-    <div v-if="question && openPanel === 'answer'" :id="`rewrite-answer-${mistake.number}`" class="solution">
-      <ExamMarkdown v-if="question.exam.answer && question.exam.answer !== question.exam.explanation" :source="question.exam.answer" />
-      <ExamMarkdown v-if="question.exam.explanation" :source="question.exam.explanation" />
-    </div>
+    <ol v-if="openPanel === 'note'" :id="`rewrite-note-${mistake.number}`" class="question-note">
+      <li v-for="attempt in attempts" :key="attempt.roundNumber">
+        <header>
+          <strong>第 {{ attempt.roundNumber }} 刷</strong>
+          <span v-if="attempt.mistake.parts.length">{{ attempt.mistake.parts.map((part) => `第 ${part} 问`).join('、') }}</span>
+        </header>
+        <p v-for="excerpt in attempt.mistake.markedExcerpts" :key="`${excerpt.part}:${excerpt.text}`">
+          <mark :data-rewrite-tone="mistakeTone(excerpt.times)">「{{ excerpt.text }}」</mark>
+        </p>
+        <p v-if="attempt.mistake.note">{{ attempt.mistake.note }}</p>
+        <p v-else-if="!attempt.mistake.markedExcerpts.length" class="note-empty">这次未写错因</p>
+      </li>
+    </ol>
+    <RewriteSolutionPanel
+      v-if="question && openPanel === 'answer'" :id="`rewrite-answer-${mistake.number}`"
+      class="solution" :question="question" :mistake="mistake"
+    />
   </article>
 </template>
 
@@ -122,9 +147,17 @@ const partHighlights = computed(() => {
 .parts-preview span, .question-mark { color: var(--tone); font-size: .76rem; }
 .question-mark { flex: none; margin-left: auto; }
 .parts-preview + .question-mark { margin-left: 0; }
-.question-note, .solution { padding: 6px 0 11px; border-top: 1px solid var(--rewrite-line); }
-.solution { display: grid; gap: 8px; }
-.solution :deep(.code-lined-markdown) { min-width: 0; overflow-x: auto; color: var(--rewrite-ink); font-size: 1rem; line-height: 1.7; }
+.question-note, .solution { padding: 9px 0 11px; border-top: 1px solid var(--rewrite-line); }
+.question-note { display: grid; gap: 8px; list-style: none; }
+.question-note li { padding-left: 10px; border-left: 2px solid var(--rewrite-line); }
+.question-note header { display: flex; gap: 8px; align-items: baseline; }
+.question-note header strong { color: var(--rewrite-ink); }
+.question-note header span, .note-empty { font-size: .81rem; }
+.question-note p { margin: 2px 0 0; }
+.question-note mark { color: var(--tone); background: transparent; }
+.pending-mastery { color: var(--rewrite-muted); }
+.question-actions .master-choice:hover { color: #a52238; }
+.master-choice:disabled { opacity: .5; cursor: default; }
 @media (max-width: 600px) {
   .question-card { grid-template-columns: 1.65rem minmax(0, 1fr); scroll-margin-top: 70px; padding-top: 11px; }
   .question-index, .question-stem :deep(.code-lined-markdown), .options :deep(.code-lined-markdown) { font-size: 1rem; }

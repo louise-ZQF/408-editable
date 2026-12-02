@@ -2,7 +2,8 @@ import type { Exam } from '@/types'
 import { containsExamExcerpt, normalizeExamExcerpt } from '@/components/exams-page/examTextHighlights'
 
 export type MistakeExcerpt = { part: number; text: string }
-export type Mistake = { number: number; parts: number[]; note: string; excerpts?: MistakeExcerpt[] }
+export type MistakeSolution = { part: number; markdown: string }
+export type Mistake = { number: number; parts: number[]; note: string; excerpts?: MistakeExcerpt[]; solutions?: MistakeSolution[] }
 export type RoundScope = 'paper' | 'remaining'
 export type RewriteRound = {
   id: string
@@ -13,6 +14,8 @@ export type RewriteRound = {
   checked: number[]
   mistakes: Mistake[]
 }
+type ChoiceMastery = { year: number; number: number; at: string }
+export type RewriteRecords = { rounds: RewriteRound[]; masteredChoices: ChoiceMastery[] }
 export type ReviewQuestion = {
   exam: Exam
   stem: string
@@ -24,10 +27,13 @@ export type ReviewMistake = Mistake & {
   markedExcerpts: Array<MistakeExcerpt & { times: number }>
 }
 
+export type QuestionMistakeAttempt = { roundNumber: number; date: string; mistake: ReviewMistake }
+
 export const storageKey = '408-exam-rewrite-v1'
 export const noteLimit = 800
 export const excerptLimit = 240
 const maxExcerpts = 12
+const solutionLimit = 5000
 
 export function reviewQuestion(exam: Exam): ReviewQuestion {
   const question: ReviewQuestion = { exam, stem: exam.stem, parts: [] }
@@ -58,16 +64,18 @@ export function reviewQuestion(exam: Exam): ReviewQuestion {
   return question
 }
 
-export function buildReview(rounds: RewriteRound[]) {
-  const pending = new Map<number, ReviewMistake>()
+export function buildReview(rounds: RewriteRound[], choiceNumbers: Set<number>, masteredChoices: ChoiceMastery[]) {
+  const latestWrong = new Set<number>()
+  const byQuestion = new Map<number, QuestionMistakeAttempt[]>()
+  const masteredAt = new Map(masteredChoices.map(({ number, at }) => [number, Date.parse(at)]))
   const wrongCounts = new Map<number, number>()
   const partCounts = new Map<string, number>()
   const excerptCounts = new Map<string, number>()
-  const history = rounds.map((round) => {
+  const history = rounds.map((round, index) => {
     const wrong = new Set(round.mistakes.map(({ number }) => number))
     let fixed = 0
     for (const number of round.checked) {
-      if (!wrong.has(number) && pending.delete(number)) fixed++
+      if (!wrong.has(number) && latestWrong.delete(number)) fixed++
     }
     const mistakes = round.mistakes.map((mistake) => {
       const { number } = mistake
@@ -87,15 +95,26 @@ export function buildReview(rounds: RewriteRound[]) {
         return { ...excerpt, times: occurrences }
       })
       const tagged = { ...mistake, times, partTimes, markedExcerpts }
-      pending.set(number, tagged)
+      latestWrong.add(number)
+      const attempts = byQuestion.get(number) ?? []
+      attempts.push({ roundNumber: index + 1, date: round.date, mistake: tagged })
+      byQuestion.set(number, attempts)
       return tagged
     })
-    return { round, mistakes, fixed }
+    return { round, mistakes, fixed, number: index + 1 }
   })
-  return {
-    pending: [...pending.values()].sort((a, b) => a.number - b.number),
-    history,
-  }
+  const pending = [...byQuestion.values()].flatMap((attempts) => {
+    const { mistake, date } = attempts[attempts.length - 1]
+    const { number } = mistake
+    const corrected = !latestWrong.has(number)
+    if (choiceNumbers.has(number)) {
+      if ((masteredAt.get(number) ?? -Infinity) >= Date.parse(date)) return []
+    } else if (corrected) {
+      return []
+    }
+    return [{ ...mistake, corrected }]
+  })
+  return { pending: pending.sort((a, b) => a.number - b.number), history, byQuestion }
 }
 
 export function mergeExcerpts(current: MistakeExcerpt[], incoming: MistakeExcerpt[]) {
@@ -117,8 +136,8 @@ export function verifyExcerpt(source: string, excerpt: string) {
 export function parseMistakes(input: string, questions: ReviewQuestion[]): Mistake[] {
   const byNumber = new Map(questions.map((question) => [question.exam.number, question]))
   const lines = input.split(/\r?\n/)
-  const isExcerptLine = (line: string) => /^\s*原文\s*[:：]/.test(line)
-  const tokens = lines.filter((line) => !isExcerptLine(line))
+  const isDetailLine = (line: string) => /^\s*(?:原文|错因|解析)\s*[:：]/.test(line)
+  const tokens = lines.filter((line) => !isDetailLine(line))
     .map((line) => line.normalize('NFKC'))
     .map((line) => line.replace(/^\s*(?:选择题?|大题|综合题|错题)\s*:/, '').trim())
     .filter((line) => !/^(?:无(?:错题)?|全对|本轮全对)$/.test(line))
@@ -141,7 +160,7 @@ export function parseMistakes(input: string, questions: ReviewQuestion[]): Mista
     const previous = mistakes.get(number)?.parts ?? []
     mistakes.set(number, { number, parts: [...new Set([...previous, ...parts])].sort((a, b) => a - b), note: '' })
   }
-  for (const line of lines.filter(isExcerptLine)) {
+  for (const line of lines.filter((line) => /^\s*原文\s*[:：]/.test(line))) {
     const match = /^\s*原文\s*[:：]\s*(\d+)\s*(?:[（(](\d+)[）)])?\s*「(.+)」\s*$/.exec(line)
     if (!match) throw new Error('原文标记请单独写一行，例如：原文：44(2)「哪几位是 TLB 组号？」')
     const number = Number(match[1])
@@ -158,6 +177,30 @@ export function parseMistakes(input: string, questions: ReviewQuestion[]): Mista
     const parts = [...new Set([...(previous?.parts ?? []), partNumber])].filter(Boolean).sort((a, b) => a - b)
     const excerpts = mergeExcerpts(previous?.excerpts ?? [], [{ part: partNumber, text }])
     mistakes.set(number, { number, parts, excerpts, note: '' })
+  }
+  for (const line of lines.filter((line) => /^\s*(?:错因|解析)\s*[:：]/.test(line))) {
+    const match = /^\s*(错因|解析)\s*[:：]\s*(\d+)\s*(?:[（(]([1-9]\d?)[）)])?\s*「(.+)」\s*$/.exec(line)
+    if (!match) throw new Error('错因或解析请各占一行，例如：错因：44「把两种位号记反了」')
+    const [, kind, number, subquestion, raw] = match
+    const mistake = mistakes.get(Number(number))
+    const part = subquestion ? Number(subquestion) : 0
+    const text = raw.replace(/⏎/g, '\n').trim()
+    if (!mistake || !text || (part && !mistake.parts.includes(part))) {
+      throw new Error(`第 ${number} 题的${kind}必须对应本轮已经标错的题或小问。`)
+    }
+    if (kind === '错因') {
+      const entry = part ? `第 ${part} 问：${text}` : text
+      const note = [mistake.note, entry].filter(Boolean).join('\n')
+      if (note.length > noteLimit) throw new Error(`第 ${number} 题的错因超过 ${noteLimit} 字。`)
+      mistake.note = note
+      continue
+    }
+    if (!part && mistake.parts.length) throw new Error(`请给第 ${number} 题的解析注明小问编号。`)
+    const solutions = new Map((mistake.solutions ?? []).map((item) => [item.part, item.markdown]))
+    const markdown = [solutions.get(part), text].filter(Boolean).join('\n\n')
+    if (markdown.length > solutionLimit) throw new Error(`第 ${number} 题的单条解析超过 ${solutionLimit} 字。`)
+    solutions.set(part, markdown)
+    mistake.solutions = [...solutions].map(([part, markdown]) => ({ part, markdown }))
   }
   return [...mistakes.values()].sort((a, b) => a.number - b.number)
 }
@@ -196,45 +239,79 @@ function isRound(value: unknown): value is RewriteRound {
         excerpt.text.length <= excerptLimit)) return false
       if (new Set(excerpts.map(({ part, text }) => `${part}:${normalizeExamExcerpt(text)}`)).size !== excerpts.length) return false
     }
+    const { solutions } = mistake
+    if (solutions !== undefined && (!Array.isArray(solutions) || !solutions.every((solution: unknown) =>
+      isObject(solution) && typeof solution.part === 'number' &&
+      (parts.length ? parts.includes(solution.part) : solution.part === 0) &&
+      typeof solution.markdown === 'string' && Boolean(solution.markdown.trim()) &&
+      solution.markdown.length <= solutionLimit) ||
+      new Set(solutions.map(({ part }) => part)).size !== solutions.length)) return false
     seen.add(mistake.number)
     return true
   })
 }
 
-export function parseBackup(source: string): RewriteRound[] {
+function isChoiceMastery(value: unknown): value is ChoiceMastery {
+  return isObject(value) && typeof value.year === 'number' && Number.isInteger(value.year) &&
+    value.year >= 2009 && value.year <= 9999 && typeof value.number === 'number' &&
+    Number.isInteger(value.number) && value.number > 0 && value.number <= 999 && isDate(value.at)
+}
+
+export function parseBackup(source: string): RewriteRecords {
   const data: unknown = JSON.parse(source)
-  if (!isObject(data) || data.version !== 1 || !Array.isArray(data.rounds) ||
+  if (!isObject(data) || (data.version !== 1 && data.version !== 2) || !Array.isArray(data.rounds) ||
       !data.rounds.every(isRound) || new Set(data.rounds.map(({ id }) => id)).size !== data.rounds.length) {
     throw new Error('备份格式有误。请选择从真题重刷导出的 JSON 文件。')
   }
-  return mergeRounds([], data.rounds)
+  const masteredChoices: unknown = data.version === 1 ? [] : data.masteredChoices
+  if (!Array.isArray(masteredChoices) || !masteredChoices.every(isChoiceMastery)) {
+    throw new Error('备份中的选择题掌握记录格式有误。')
+  }
+  return mergeRecords({ rounds: [], masteredChoices: [] }, { rounds: data.rounds, masteredChoices })
 }
 
-export function mergeRounds(current: RewriteRound[], incoming: RewriteRound[]) {
-  const byId = new Map(current.map((round) => [round.id, round]))
-  for (const round of incoming) {
+export function mergeRecords(current: RewriteRecords, incoming: RewriteRecords): RewriteRecords {
+  const byId = new Map(current.rounds.map((round) => [round.id, round]))
+  for (const round of incoming.rounds) {
     const saved = byId.get(round.id)
     if (!saved || Date.parse(round.updatedAt) > Date.parse(saved.updatedAt)) byId.set(round.id, round)
   }
-  return [...byId.values()].sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || a.id.localeCompare(b.id))
+  const mastery = new Map<string, ChoiceMastery>()
+  for (const entry of [...current.masteredChoices, ...incoming.masteredChoices]) {
+    const key = `${entry.year}.${entry.number}`
+    const saved = mastery.get(key)
+    if (!saved || Date.parse(entry.at) > Date.parse(saved.at)) mastery.set(key, entry)
+  }
+  return {
+    rounds: [...byId.values()].sort((a, b) => Date.parse(a.date) - Date.parse(b.date) || a.id.localeCompare(b.id)),
+    masteredChoices: [...mastery.values()],
+  }
 }
 
-export function serializeRounds(rounds: RewriteRound[]) {
-  return JSON.stringify({ version: 1, rounds })
+export function serializeRecords(records: RewriteRecords) {
+  return JSON.stringify({ version: 2, ...records })
 }
 
-export function loadRounds() {
+export function loadRecords() {
   const data = localStorage.getItem(storageKey)
-  return data === null ? [] : parseBackup(data)
+  return data === null ? { rounds: [], masteredChoices: [] } : parseBackup(data)
 }
 
-export async function updateRounds(update: (current: RewriteRound[]) => RewriteRound[]) {
+export async function updateRecords(update: (current: RewriteRecords) => RewriteRecords) {
   const write = () => {
-    const next = update(loadRounds())
-    localStorage.setItem(storageKey, serializeRounds(next))
+    const next = update(loadRecords())
+    localStorage.setItem(storageKey, serializeRecords(next))
     return next
   }
   return navigator.locks ? navigator.locks.request(storageKey, write) : write()
+}
+
+export function recordTimestamp(current: RewriteRecords, year: number) {
+  const lastRound = current.rounds.filter((round) => round.year === year).at(-1)
+  const latestChoice = current.masteredChoices
+    .filter((entry) => entry.year === year)
+    .reduce((latest, entry) => Math.max(latest, Date.parse(entry.at)), 0)
+  return new Date(Math.max(Date.now(), latestChoice + 1, lastRound ? Date.parse(lastRound.updatedAt) + 1 : 0)).toISOString()
 }
 
 export const sampleYear = 2024
@@ -264,6 +341,8 @@ export const sampleRounds: RewriteRound[] = [
     ],
   },
 ]
+
+export const sampleMasteredChoices = [{ year: sampleYear, number: 8, at: sampleRounds[1].date }]
 
 export function mistakeTone(times: number) {
   if (times < 1) return undefined
