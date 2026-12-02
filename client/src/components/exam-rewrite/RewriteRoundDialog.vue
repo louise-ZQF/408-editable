@@ -1,0 +1,266 @@
+<script setup lang="ts">
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { Close } from '@element-plus/icons-vue'
+import { noteLimit, parseMistakes, type Mistake, type ReviewQuestion, type RoundScope } from './records'
+
+const props = defineProps<{
+  year: number
+  roundNumber: number
+  questions: ReviewQuestion[]
+  remaining: number[]
+  initialScope: RoundScope
+  editing?: { checked: number[]; mistakes: Mistake[] }
+  saving: boolean
+  saveError: string
+}>()
+const emit = defineEmits<{
+  close: []
+  save: [scope: RoundScope, checked: number[], mistakes: Mistake[]]
+}>()
+
+const dialog = ref<HTMLDialogElement>()
+const scope = ref(props.initialScope)
+const errors = ref(new Map(props.editing?.mistakes.map((mistake) => [mistake.number, { ...mistake }]) ?? []))
+const batch = ref('')
+const batchError = ref('')
+const batchStatus = ref('')
+const confirmed = ref(false)
+const pasteInstructions = `请按我给出的 408 真题年份和刷题轮次，整理这一轮错题。只列这一轮实际做过且做错的题。
+输出两行纯文本，用题号和括号里的小问编号，不添加答案或解析。
+示例（请换成实际题号）：
+选择：8、19
+大题：44(2)、46(1)(3)
+某一类全对时，在该行写「无」。只有整道大题没全对、又不清楚具体错在哪一问时，才只写大题题号。整轮全对时可写「本轮全对」。
+网页录入时，先选择年份和本轮做过的范围，再将题号粘贴到「批量粘贴错题」。只有确认该范围内所有题都批改完毕后，才勾选并保存本轮。`
+
+onMounted(() => dialog.value?.showModal())
+onBeforeUnmount(() => dialog.value?.close())
+
+const checked = computed(() => props.editing?.checked ?? (
+  scope.value === 'remaining' ? props.remaining : props.questions.map(({ exam }) => exam.number)
+))
+const questions = computed(() => props.questions.filter(({ exam }) => checked.value.includes(exam.number)))
+const choices = computed(() => questions.value.filter(({ exam }) => exam.questionType === 'choice'))
+const essays = computed(() => questions.value.filter(({ exam }) => exam.questionType === 'comprehensive'))
+const marked = computed(() => [...errors.value.values()]
+  .filter(({ number }) => checked.value.includes(number))
+  .sort((a, b) => a.number - b.number))
+
+function setScope(next: RoundScope) {
+  scope.value = next
+  confirmed.value = false
+  batchError.value = ''
+  batchStatus.value = ''
+}
+
+function toggle(number: number, part?: number) {
+  const previous = errors.value.get(number)
+  if (part === undefined) {
+    if (previous && !previous.parts.length) errors.value.delete(number)
+    else errors.value.set(number, { number, parts: [], note: previous?.note ?? '' })
+    return
+  }
+  const parts = previous?.parts ?? []
+  const next = parts.includes(part) ? parts.filter((value) => value !== part) : [...parts, part].sort((a, b) => a - b)
+  if (next.length) errors.value.set(number, { number, parts: next, note: previous?.note ?? '' })
+  else errors.value.delete(number)
+}
+
+function applyBatch() {
+  batchError.value = ''
+  batchStatus.value = ''
+  try {
+    const parsed = parseMistakes(batch.value, questions.value)
+    if (!parsed.length) {
+      batch.value = ''
+      batchStatus.value = '这段内容没有标记错题。全对时可以确认批改范围后保存。'
+      return
+    }
+    for (const mistake of parsed) {
+      const previous = errors.value.get(mistake.number)
+      const parts = [...new Set([...(previous?.parts ?? []), ...mistake.parts])].sort((a, b) => a - b)
+      errors.value.set(mistake.number, { ...mistake, parts, note: previous?.note ?? '' })
+    }
+    batch.value = ''
+    batchStatus.value = `已标记 ${parsed.length} 道题，可以在下方核对。`
+  } catch (error) {
+    batchError.value = error instanceof Error ? error.message : '无法读取这段题号。'
+  }
+}
+
+async function copyInstructions() {
+  try {
+    await navigator.clipboard.writeText(pasteInstructions)
+    batchStatus.value = '已复制录入说明。'
+  } catch {
+    batchStatus.value = '请选中下方说明后复制。'
+  }
+}
+
+function save() {
+  if (batch.value.trim()) {
+    applyBatch()
+    if (batchError.value) return
+  }
+  if (!confirmed.value || props.saving) return
+  emit('save', scope.value, checked.value, marked.value.map((mistake) => ({ ...mistake, note: mistake.note.trim() })))
+}
+</script>
+
+<template>
+  <dialog
+    ref="dialog"
+    class="round-dialog"
+    aria-labelledby="rewrite-round-title"
+    @cancel.prevent="!saving && emit('close')"
+  >
+    <form class="round-form" @submit.prevent="save">
+      <header class="dialog-header">
+        <div>
+          <p class="eyebrow">{{ year }} 年 408 真题</p>
+          <h2 id="rewrite-round-title">{{ editing ? '编辑' : '记录' }}第 {{ roundNumber }} 刷</h2>
+        </div>
+        <button type="button" class="icon-button" aria-label="关闭录入" :disabled="saving" @click="emit('close')">
+          <Close aria-hidden="true" />
+        </button>
+      </header>
+
+      <div class="dialog-body">
+        <fieldset v-if="remaining.length && !editing" class="scope-options">
+          <legend>本轮刷题范围</legend>
+          <label><input type="radio" name="rewrite-scope" :checked="scope === 'remaining'" @change="setScope('remaining')" />只刷剩余错题 · {{ remaining.length }} 道</label>
+          <label><input type="radio" name="rewrite-scope" :checked="scope === 'paper'" @change="setScope('paper')" />重做整张卷 · {{ props.questions.length }} 道</label>
+        </fieldset>
+        <p v-else class="hint">
+          {{ scope === 'paper' ? '整卷批改' : '本轮剩余错题' }} · {{ checked.length }} 道。只需要标出做错的题。
+        </p>
+
+        <details class="batch">
+          <summary>批量粘贴错题</summary>
+          <label for="rewrite-batch">粘贴本轮题号，选择题填题号，大题用括号写错的小问。</label>
+          <textarea
+            id="rewrite-batch" v-model="batch" rows="3"
+            placeholder="选择：8、19&#10;大题：44(2)、46(1)(3)"
+            @input="batchError = ''; batchStatus = ''"
+          />
+          <div class="batch-actions">
+            <button type="button" class="secondary" @click="applyBatch">标记这些题</button>
+            <details class="write-guide">
+              <summary>给网页助手的录入说明</summary>
+              <div class="guide">
+                <pre>{{ pasteInstructions }}</pre>
+                <button type="button" class="secondary" @click="copyInstructions">复制说明</button>
+              </div>
+            </details>
+          </div>
+          <p v-if="batchError" class="error" role="alert">{{ batchError }}</p>
+          <p v-if="batchStatus" class="hint" role="status">{{ batchStatus }}</p>
+        </details>
+
+        <fieldset v-if="choices.length" class="choices">
+          <legend>选择题 <span>点题号标错</span></legend>
+          <div class="choice-grid">
+            <button
+              v-for="{ exam } in choices" :key="exam.id" type="button"
+              :aria-label="`选择题第 ${exam.number} 题`" :aria-pressed="errors.has(exam.number)"
+              @click="toggle(exam.number)"
+            >{{ exam.number }}</button>
+          </div>
+        </fieldset>
+
+        <fieldset v-if="essays.length" class="essays">
+          <legend>大题 <span>点错的小问</span></legend>
+          <div v-for="{ exam, parts } in essays" :key="exam.id" class="essay">
+            <div class="essay-label"><strong>第 {{ exam.number }} 题</strong><span v-if="exam.chapterName">{{ exam.chapterName }}</span></div>
+            <div class="essay-buttons">
+              <button
+                v-for="part in parts" :key="part.number" type="button"
+                :aria-label="`第 ${exam.number} 题第 ${part.number} 问`"
+                :aria-pressed="errors.get(exam.number)?.parts.includes(part.number) ?? false"
+                @click="toggle(exam.number, part.number)"
+              >({{ part.number }})</button>
+              <button
+                type="button" class="whole"
+                :aria-label="`第 ${exam.number} 题整题未全对`"
+                :aria-pressed="errors.has(exam.number) && !errors.get(exam.number)?.parts.length"
+                @click="toggle(exam.number)"
+              >{{ parts.length ? '整题未细分' : '整题未全对' }}</button>
+            </div>
+          </div>
+        </fieldset>
+
+        <details v-if="marked.length" class="batch note-list">
+          <summary>写错因（选填）</summary>
+          <label v-for="mistake in marked" :key="mistake.number">
+            第 {{ mistake.number }} 题错因
+            <textarea v-model="mistake.note" rows="2" :maxlength="noteLimit" placeholder="下次做这题时，想提醒自己什么？" />
+          </label>
+        </details>
+      </div>
+
+      <footer class="dialog-footer">
+        <p v-if="saveError" class="error" role="alert">{{ saveError }}</p>
+        <label class="confirmed"><input v-model="confirmed" type="checkbox" />我已批改本轮 {{ checked.length }} 道题，未标错的题均已做对。</label>
+        <div class="footer-actions">
+          <span>{{ marked.length ? `已标记 ${marked.length} 道错题` : '当前标记 0 道错题' }}</span>
+          <button type="submit" class="primary" :disabled="!confirmed || !checked.length || saving">{{ saving ? '保存中…' : '保存本轮' }}</button>
+        </div>
+      </footer>
+    </form>
+  </dialog>
+</template>
+
+<style scoped>
+.round-dialog { width: min(670px, calc(100% - 28px)); max-width: none; max-height: min(90dvh, 800px); margin: auto; padding: 0; border: 1px solid #d7e1ef; border-radius: 20px; color: #172c4d; background: white; box-shadow: 0 20px 90px #152a4940; overflow: hidden; }
+.round-dialog::backdrop { background: #17315475; }
+.round-form { display: flex; flex-direction: column; max-height: min(90dvh, 800px); }
+.dialog-header, .dialog-body, .dialog-footer { padding: 16px 24px; }
+.dialog-header, .footer-actions, .essay { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.dialog-header, .dialog-footer { flex: none; }
+.dialog-header { border-bottom: 1px solid #e3eaf3; }
+.dialog-footer { border-top: 1px solid #e3eaf3; }
+.dialog-body { overflow-y: auto; }
+.eyebrow, .hint, legend span, .essay-label span, .footer-actions span { color: #516482; font-size: .875rem; }
+.eyebrow { margin: 0 0 3px; }
+h2 { margin: 0; font-size: 1.45rem; }
+button, summary, input { cursor: pointer; }
+button:disabled { cursor: default; opacity: .55; }
+button:focus-visible, input:focus-visible, summary:focus-visible, textarea:focus-visible { outline: 2px solid #315ca5; outline-offset: 3px; }
+.icon-button { display: grid; width: 44px; height: 44px; place-items: center; border: 1px solid #dce5f1; border-radius: 12px; }
+.icon-button svg { width: 18px; }
+.primary, .secondary { min-height: 44px; padding: 0 15px; border-radius: 9px; font-size: .9rem; font-weight: 700; }
+.primary { color: white; background: #254d97; }
+.primary:hover:enabled { background: #1b3b78; }
+.secondary { border: 1px solid #d6e2f0; color: #234a8d; background: white; }
+.secondary:hover, .icon-button:hover { background: #f0f5ff; }
+fieldset { margin: 0 0 16px; padding: 0; border: 0; min-width: 0; }
+legend { margin-bottom: 9px; font-size: .98rem; font-weight: 700; }
+legend span { margin-left: 6px; font-weight: 400; }
+.scope-options label, .confirmed { display: flex; align-items: center; gap: 8px; min-height: 38px; cursor: pointer; font-size: .9rem; }
+.scope-options input, .confirmed input { width: 16px; height: 16px; flex: none; accent-color: #254d97; }
+.batch { margin: 0 0 17px; padding: 0 12px; border: 1px solid #dce5f1; border-radius: 10px; background: #f6f9fe; }
+.batch summary, .write-guide summary { min-height: 44px; padding-block: 10px; color: #234a8d; font-weight: 650; }
+.batch label { display: block; margin: 0 0 8px; color: #3c5275; font-size: .9rem; }
+.batch-actions { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: start; margin-bottom: 10px; }
+.write-guide { min-width: 0; }
+.write-guide summary { font-size: .875rem; }
+.guide pre { margin: 0 0 8px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .875rem; }
+textarea { display: block; width: 100%; margin: 5px 0 8px; padding: 8px 10px; border: 1px solid #c4d1e3; border-radius: 7px; background: white; color: #172c4d; resize: vertical; }
+.choice-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+.choice-grid button, .essay-buttons button { min-width: 44px; min-height: 44px; padding-inline: 6px; border: 1px solid #d6e2ef; border-radius: 8px; background: white; color: #234668; font-variant-numeric: tabular-nums; }
+.choice-grid button:hover, .essay-buttons button:hover { border-color: #7597c3; background: #f1f6ff; }
+.choice-grid button[aria-pressed="true"], .essay-buttons button[aria-pressed="true"] { border-color: #c95d69; color: #a11d33; background: #fff0f2; font-weight: 700; }
+.essay { justify-content: flex-start; align-items: flex-start; margin-bottom: 7px; padding-top: 7px; border-top: 1px solid #e8edf4; }
+.essay-label { display: grid; width: 116px; flex: none; }
+.essay-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
+.essay-buttons .whole { padding-inline: 10px; font-size: .8rem; }
+.note-list { margin-bottom: 0; }
+.error { margin: 6px 0; color: #a11d33; font-size: .9rem; }
+.footer-actions { margin-top: 6px; }
+@media (max-width: 520px) {
+  .round-dialog { width: calc(100% - 16px); border-radius: 13px; }
+  .dialog-header, .dialog-body, .dialog-footer { padding: 12px 13px; }
+  .essay { display: block; }
+  .essay-label { display: flex; align-items: baseline; gap: 8px; width: auto; margin-bottom: 6px; }
+}
+</style>

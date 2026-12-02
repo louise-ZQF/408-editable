@@ -33,6 +33,12 @@ const examPage = useExamPage()
       />
     </template>
 
+    <div class="mx-auto flex max-w-5xl justify-end px-5 sm:px-8">
+      <RouterLink
+        :to="{ name: 'exam-rewrite', query: $route.query.year ? { year: $route.query.year } : {} }"
+        class="inline-flex min-h-11 items-center rounded px-2 text-sm font-semibold text-[#274f96] hover:underline focus-visible:outline-2 focus-visible:outline-offset-2"
+      >真题重刷</RouterLink>
+    </div>
     <ExamPaperList
       :error="examPage.error.value"
       :exams="examPage.exams.value"

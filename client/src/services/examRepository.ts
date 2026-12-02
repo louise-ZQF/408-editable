@@ -64,7 +64,12 @@ async function fetchJson<T>(url: string): Promise<T> {
 }
 
 export function getExamManifest(): Promise<ExamManifest> {
-  if (!manifestPromise) manifestPromise = fetchJson<ExamManifest>(withBase('/exams/manifest.json'))
+  if (!manifestPromise) {
+    manifestPromise = fetchJson<ExamManifest>(withBase('/exams/manifest.json')).catch((error: unknown) => {
+      manifestPromise = null
+      throw error
+    })
+  }
   return manifestPromise
 }
 

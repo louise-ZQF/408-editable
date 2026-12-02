@@ -9,7 +9,7 @@ import { isNavigating } from '@/router'
 </script>
 
 <template>
-  <RouterView :key="$route.name === 'knowledge' ? 'knowledge' : revision" />
+  <RouterView :key="$route.name === 'knowledge' || $route.name === 'exam-rewrite' ? $route.name : revision" />
   <InlineEditingBar />
   <EditorShell />
   <AppFooter v-if="workspace.settings.showFooter" />

@@ -40,6 +40,11 @@ const router = createRouter({
       name: "exams",
       component: () => import("@/views/ExamPage.vue"),
     },
+    {
+      path: "/exam-rewrite",
+      name: "exam-rewrite",
+      component: () => import("@/views/ExamRewritePage.vue"),
+    },
   ],
 });
 

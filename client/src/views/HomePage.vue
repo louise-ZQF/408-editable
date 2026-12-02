@@ -22,6 +22,7 @@ function subjectIcon(subject: string) {
         <nav aria-label="主导航" class="flex flex-wrap items-center gap-x-4 text-sm font-semibold text-[#365181] sm:gap-x-6">
           <RouterLink v-if="workspace.settings.showKnowledge" to="/knowledge" class="home-nav">{{ workspace.settings.knowledgeLabel }}</RouterLink>
           <RouterLink v-if="workspace.settings.showExams" to="/exams" class="home-nav">{{ workspace.settings.examsLabel }}</RouterLink>
+          <RouterLink v-if="workspace.settings.showExams" to="/exam-rewrite" class="home-nav">真题重刷</RouterLink>
           <a v-if="workspace.settings.showRepo" :href="'https://github.com/' + workspace.settings.repository" class="home-nav" target="_blank" rel="noopener noreferrer">GitHub</a>
         </nav>
       </div>
