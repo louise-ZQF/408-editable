@@ -79,10 +79,13 @@ test('演示与个人数据隔离，手机可用，支持编辑最近一轮和�
   await page.getByRole('button', { name: '查看三刷示例' }).click()
   const pending = page.getByRole('region', { name: '待重刷' })
   await expect(pending.getByText('第 3 问 · 错 3 次')).toBeVisible()
-  await page.getByRole('button', { name: '跳到错题' }).click()
-  await page.getByRole('group', { name: '大题', exact: true }).getByRole('button', { name: '第 42 题' }).click()
+  const essayJumps = page.getByRole('navigation', { name: '跳到待重刷大题' })
+  await essayJumps.getByRole('button', { name: '跳到第 42 题' }).click()
   const essay = pending.getByRole('article', { name: '第 42 题' })
   await expect(essay).toBeFocused()
+  await expect.poll(() => essay.evaluate((node) =>
+    node.getBoundingClientRect().top >= document.querySelector('.rewrite-nav')!.getBoundingClientRect().bottom,
+  )).toBe(true)
   await essay.getByRole('button', { name: '错题讲解' }).click()
   await expect(essay.locator('.solution h5')).toHaveText(['第 1 问', '第 3 问'])
   await expect(essay.locator('.solution figure')).toHaveCount(2)

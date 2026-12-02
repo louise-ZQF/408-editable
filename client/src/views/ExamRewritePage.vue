@@ -55,10 +55,7 @@ const review = computed(() => buildReview(yearRounds.value, choiceNumbers.value,
 const history = computed(() => [...review.value.history].reverse())
 const remainingChoices = computed(() => review.value.pending.filter(({ number }) => byNumber.value.get(number)?.exam.questionType === 'choice'))
 const remainingEssays = computed(() => review.value.pending.filter(({ number }) => byNumber.value.get(number)?.exam.questionType !== 'choice'))
-const jumpGroups = computed(() => [
-  { label: '选择题', values: remainingChoices.value.map(({ number }) => number) },
-  { label: '大题', values: remainingEssays.value.map(({ number }) => number) },
-].filter(({ values }) => values.length > 0))
+const choiceJumpNumbers = computed(() => remainingChoices.value.map(({ number }) => number))
 const ready = computed(() => !loading.value && !loadError.value && questions.value.length > 0)
 const masteredCount = computed(() => {
   const checked = new Set(yearRounds.value.flatMap((round) => round.checked))
@@ -274,11 +271,11 @@ function mistakeLabel(mistake: Mistake) {
           :to="{ name: 'exams', query: year ? { year } : {} }"
           class="nav-icon" aria-label="返回历年真题" title="返回历年真题"
         ><ArrowLeft aria-hidden="true" /></RouterLink>
-        <RewritePicker kind="year" :groups="[{ values: years }]" :selected="year" :disabled="!years.length" @select="selectYear" />
+        <RewritePicker kind="year" :values="years" :selected="year" :disabled="!years.length" @select="selectYear" />
         <div class="nav-actions">
           <RewritePicker
-            v-if="ready && activeSection === 'pending' && jumpGroups.length"
-            kind="jump" :groups="jumpGroups" @select="jumpToQuestion"
+            v-if="ready && activeSection === 'pending' && choiceJumpNumbers.length"
+            kind="jump" :values="choiceJumpNumbers" @select="jumpToQuestion"
           />
           <button v-if="!demo" type="button" class="record-button" :disabled="!ready || !!storageError" @click="openEditor()">
             <Plus aria-hidden="true" />{{ yearRounds.length ? `记录第 ${yearRounds.length + 1} 刷` : '记录第一刷' }}
@@ -295,6 +292,12 @@ function mistakeLabel(mistake: Mistake) {
           </details>
           <input ref="importFile" type="file" accept=".json,application/json" hidden @change="restoreBackup" />
         </div>
+        <nav v-if="ready && activeSection === 'pending' && remainingEssays.length" class="essay-jumps" aria-label="跳到待重刷大题">
+          <button
+            v-for="{ number } in remainingEssays" :key="number" type="button"
+            :aria-label="`跳到第 ${number} 题`" @click="jumpToQuestion(number)"
+          >{{ number }}</button>
+        </nav>
       </div>
       <progress v-if="ready" :value="masteredCount" :max="questions.length" aria-label="整卷已掌握题数" />
     </header>
@@ -426,6 +429,14 @@ function mistakeLabel(mistake: Mistake) {
 .rewrite-nav { position: sticky; top: 0; z-index: 30; background: white; box-shadow: 0 1px 0 var(--rewrite-line); }
 .nav-inner { display: flex; align-items: center; gap: 6px; width: min(1190px, calc(100% - 32px)); min-height: 60px; margin: auto; }
 .nav-actions { display: flex; align-items: center; gap: 6px; margin-left: auto; }
+.essay-jumps { display: flex; align-items: center; gap: 3px; margin-inline-start: 3px; }
+.essay-jumps button {
+  min-width: 44px; min-height: 44px; padding-inline: 6px; border: 1px solid var(--rewrite-line);
+  border-radius: 7px; color: var(--rewrite-accent-dark); background: var(--rewrite-surface);
+  cursor: pointer; font-size: .86rem; font-weight: 650; font-variant-numeric: tabular-nums;
+}
+.essay-jumps button:hover { border-color: var(--rewrite-line-strong); background: var(--rewrite-tint); }
+.essay-jumps button:focus-visible { outline: 2px solid var(--rewrite-accent); outline-offset: 1px; }
 .nav-icon, .record-button {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-height: 44px;
   border-radius: 7px; color: var(--rewrite-muted); white-space: nowrap;
@@ -499,9 +510,16 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 .history-errors p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .text-button { display: inline-flex; align-items: center; min-height: 44px; color: var(--rewrite-accent-dark); font-size: .85rem; font-weight: 650; }
 .text-button:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
+@media (max-width: 800px) {
+  .rewrite-page:has(.essay-jumps) { --rewrite-question-scroll-margin: 112px; }
+  .nav-inner { flex-wrap: wrap; }
+  .essay-jumps { flex: 0 0 100%; margin: 0 0 5px; }
+  .essay-jumps button { flex: 0 1 44px; min-width: 0; }
+}
 @media (max-width: 600px) {
   .nav-inner { width: calc(100% - 14px); min-height: 54px; gap: 2px; }
   .nav-actions { gap: 3px; }
+  .essay-jumps { gap: 2px; }
   .record-button { gap: 4px; padding-inline: 5px; font-size: .8rem; }
   .record-button svg { width: 15px; height: 15px; }
   .rewrite-shell { width: calc(100% - 24px); padding-top: 16px; }

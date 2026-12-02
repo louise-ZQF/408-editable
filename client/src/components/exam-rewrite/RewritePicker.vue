@@ -4,7 +4,7 @@ import { ArrowDown, Calendar, Check, List } from '@element-plus/icons-vue'
 
 const props = defineProps<{
   kind: 'year' | 'jump'
-  groups: { label?: string; values: number[] }[]
+  values: number[]
   selected?: number
   disabled?: boolean
 }>()
@@ -15,7 +15,7 @@ const root = ref<HTMLElement>()
 const trigger = ref<HTMLButtonElement>()
 const panel = ref<HTMLElement>()
 const open = ref(false)
-const title = props.kind === 'year' ? '试卷年份' : '跳到错题'
+const title = props.kind === 'year' ? '试卷年份' : '跳到选择题'
 
 function close(restoreFocus = false) {
   if (!open.value) return
@@ -38,7 +38,7 @@ function select(value: number) {
 }
 
 function onOutsidePointer(event: PointerEvent) {
-  if (!event.composedPath().includes(root.value!)) close()
+  if (root.value && !event.composedPath().includes(root.value)) close()
 }
 
 function onFocusout(event: FocusEvent) {
@@ -88,7 +88,7 @@ onUnmounted(() => document.removeEventListener('pointerdown', onOutsidePointer))
       <Calendar v-if="kind === 'year'" class="picker-icon" aria-hidden="true" />
       <List v-else class="picker-icon" aria-hidden="true" />
       <span v-if="kind === 'year'">{{ selected ? `${selected} 年` : '选择年份' }}</span>
-      <span v-else>跳题</span>
+      <span v-else>选择题</span>
       <ArrowDown class="picker-chevron" aria-hidden="true" />
     </button>
     <div
@@ -96,17 +96,14 @@ onUnmounted(() => document.removeEventListener('pointerdown', onOutsidePointer))
       :aria-labelledby="`${panelId}-title`" @keydown="onGridKeydown"
     >
       <div :id="`${panelId}-title`" class="picker-title">{{ title }}</div>
-      <div v-for="group in groups" :key="group.label ?? kind" class="picker-group">
-        <div v-if="group.label" class="picker-label">{{ group.label }}</div>
-        <div class="picker-options" :role="group.label ? 'group' : undefined" :aria-label="group.label">
-          <button
-            v-for="value in group.values" :key="value" type="button"
-            :aria-label="kind === 'year' ? `${value} 年` : `第 ${value} 题`"
-            :aria-current="selected === value ? 'true' : undefined" @click="select(value)"
-          >
-            {{ value }}<Check v-if="selected === value" aria-hidden="true" />
-          </button>
-        </div>
+      <div class="picker-options">
+        <button
+          v-for="value in values" :key="value" type="button"
+          :aria-label="kind === 'year' ? `${value} 年` : `第 ${value} 题`"
+          :aria-current="selected === value ? 'true' : undefined" @click="select(value)"
+        >
+          {{ value }}<Check v-if="selected === value" aria-hidden="true" />
+        </button>
       </div>
     </div>
   </div>
@@ -136,8 +133,6 @@ onUnmounted(() => document.removeEventListener('pointerdown', onOutsidePointer))
 }
 .jump .picker-panel { right: 0; left: auto; }
 .picker-title { padding: 3px 5px 9px; color: var(--rewrite-ink); font-size: .85rem; font-weight: 680; }
-.picker-group + .picker-group { margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--rewrite-line); }
-.picker-label { padding: 0 5px 5px; color: var(--rewrite-muted); font-size: .78rem; }
 .picker-options { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; }
 .jump .picker-options { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .picker-options button {
