@@ -1,4 +1,4 @@
-import { createRouter, createWebHashHistory } from "vue-router";
+import { createRouter, createWebHashHistory, type RouteLocationRaw, type Router } from "vue-router";
 import { ref } from "vue";
 
 /**
@@ -10,6 +10,17 @@ import { ref } from "vue";
 
 /** 路由跳转中（含懒加载 chunk 下载）的全局状态，给顶部进度条用 */
 export const isNavigating = ref(false)
+const knowledgeLocationKey = '408-last-knowledge-location'
+
+export function lastKnowledgeLocation(router: Router): RouteLocationRaw {
+  try {
+    const location = sessionStorage.getItem(knowledgeLocationKey)
+    if (location?.startsWith('/knowledge/') && router.resolve(location).name === 'knowledge') return location
+  } catch {
+    // The textbook remains available when session storage is disabled.
+  }
+  return { name: 'knowledge' }
+}
 
 const router = createRouter({
   history: createWebHashHistory(),
@@ -51,8 +62,11 @@ const router = createRouter({
 router.beforeEach((to, from) => {
   isNavigating.value = to.name !== 'knowledge' || from.name !== 'knowledge'
 })
-router.afterEach(() => {
+router.afterEach((to, _from, failure) => {
   isNavigating.value = false
+  if (!failure && to.name === 'knowledge' && to.params.sectionId) {
+    try { sessionStorage.setItem(knowledgeLocationKey, to.fullPath) } catch { /* Optional navigation state. */ }
+  }
 })
 router.onError(() => {
   isNavigating.value = false

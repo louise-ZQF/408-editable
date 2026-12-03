@@ -40,7 +40,7 @@ const pasteInstructions = `请按我给出的 408 真题年份和刷题轮次，
 解析：44(2)「**答案**：虚拟地址第 14～12 位。⏎**讲解**：页内偏移占低 12 位，8 组需要 3 位，所以从第 12 位起取 3 位。⏎![TLB 组号位置](可直接打开的图片网址)」
 未作答：41、43
 未作答的整题放在「未作答」行，不计错也不计对。代码或 PV 题的解析必须根据我写过的原答修改。已写代码或关键原答用「原答：题号(小问)「内容」」单独提供，可以用 ⏎ 换行。没有原答的小问不代写代码。
-错因写我这一刷实际错在哪里。解析只给错题或错的小问，先写答案，再写关键步骤，并配对应图。错的是半句话时，只解释那半句。图用 Markdown 图片语法，可用能直接打开的 HTTPS 图片网址；可用 Markdown 表格画位段图、探测表等。有图和解析时一起写进解析行，需要换行时用 ⏎，或把同一小问的答案、讲解和配图分别写成多条解析行。
+错因先写我这一刷的原答或错误步骤，再写这个步骤为什么错。批改没有留下原答或过程时，只记录能确认的错误。解析只给错题或错的小问，先写答案，再写关键步骤，并配对应图。错的是半句话时，只解释那半句。图用 Markdown 图片语法，可用能直接打开的 HTTPS 图片网址；可用 Markdown 表格画位段图、探测表等。有图和解析时一起写进解析行，需要换行时用 ⏎，或把同一小问的答案、讲解和配图分别写成多条解析行。
 没有小问编号时，格式改为 原文：44「题干原文」。
 某一类全对时，在该行写「无」。只有整道大题没全对、又不清楚具体错在哪一问时，才只写大题题号。整轮全对时可写「本轮全对」。
 网页录入时，先选择年份和本轮做过的范围，再将题号粘贴到「批量粘贴错题」。只有确认该范围内所有题都批改完毕后，才勾选并保存本轮。`
@@ -81,6 +81,7 @@ function toggle(number: number, part?: number) {
   if (next.length) errors.value.set(number, {
     number, parts: next, note: previous?.note ?? '',
     wholeParts: previous?.wholeParts?.filter((part) => next.includes(part)),
+    partNotes: previous?.partNotes?.filter(({ part }) => next.includes(part)),
     excerpts: previous?.excerpts?.filter((excerpt) => !excerpt.part || next.includes(excerpt.part)),
     solutions: previous?.solutions?.filter((solution) => next.includes(solution.part)),
     topics: previous?.topics?.filter((topic) => !topic.part || next.includes(topic.part)),
@@ -143,6 +144,7 @@ function applyBatch() {
       const parts = [...new Set([...(previous?.parts ?? []), ...mistake.parts])].sort((a, b) => a - b)
       const excerpts = mergeExcerpts(previous?.excerpts ?? [], mistake.excerpts ?? [])
       const wholeParts = [...new Set([...(previous?.wholeParts ?? []), ...(mistake.wholeParts ?? [])])].sort((a, b) => a - b)
+      const partNotes = new Map([...(previous?.partNotes ?? []), ...(mistake.partNotes ?? [])].map((entry) => [entry.part, entry]))
       const solutions = new Map((previous?.solutions ?? []).map((solution) => [solution.part, solution]))
       for (const solution of mistake.solutions ?? []) {
         solutions.set(solution.part, { ...solutions.get(solution.part), ...solution })
@@ -150,6 +152,7 @@ function applyBatch() {
       const topics = new Map([...(previous?.topics ?? []), ...(mistake.topics ?? [])].map((topic) => [`${topic.part}:${topic.name}`, topic]))
       next.set(mistake.number, {
         ...mistake, parts, excerpts, wholeParts, note: mistake.note || previous?.note || '',
+        partNotes: [...partNotes.values()].sort((a, b) => a.part - b.part),
         solutions: [...solutions.values()].filter((solution) => parts.length ? parts.includes(solution.part) : solution.part === 0),
         topics: [...topics.values()].filter((topic) => !topic.part || parts.includes(topic.part)),
       })

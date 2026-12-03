@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { Document } from '@element-plus/icons-vue'
 import KnowledgeLibraryDrawer from '@/components/knowledge-page/KnowledgeLibraryDrawer.vue'
 import KnowledgeReaderContent from '@/components/knowledge-page/KnowledgeReaderContent.vue'
 import KnowledgeTocDrawer from '@/components/knowledge-page/KnowledgeTocDrawer.vue'
@@ -18,6 +19,11 @@ const reader = useKnowledgeReader()
     :loading="reader.loading.value"
     reading-columns
   >
+    <template #toolbar-links>
+      <RouterLink :to="{ name: 'exam-rewrite' }" class="reader-toolbar-link">
+        <Document class="size-4 shrink-0" aria-hidden="true" />真题重刷
+      </RouterLink>
+    </template>
     <template #left="{ open, pinned, compact, hover, pin, closeOnSelect }">
       <KnowledgeLibraryDrawer
         :active-section-id="reader.activeSectionId.value"

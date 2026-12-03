@@ -7,6 +7,18 @@ async function saveRound(page: Page) {
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
+test('知识点和真题重刷可以直接往返，刷新后仍回到原章节', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/#/knowledge/operating-systems/os-section-deadlock')
+  await expect(page.getByRole('heading', { name: '死锁', exact: true })).toBeVisible()
+  await page.getByRole('navigation', { name: '阅读导航' }).getByRole('link', { name: '真题重刷' }).click()
+  await expect(page).toHaveURL(/#\/exam-rewrite$/)
+  await page.reload()
+  await page.getByRole('link', { name: '返回知识点' }).click()
+  await expect(page).toHaveURL(/#\/knowledge\/operating-systems\/os-section-deadlock$/)
+  await expect(page.getByRole('heading', { name: '死锁', exact: true })).toBeVisible()
+})
+
 test('单一问题连同编号和理由要求整段变色，并列问题只标原句', async ({ page }) => {
   await page.goto('/#/exam-rewrite?year=2021')
   await page.getByRole('button', { name: '记录第一刷' }).click()

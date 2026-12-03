@@ -40,18 +40,19 @@ function wholePartTone(part: number) {
 const displayedAttempts = computed(() => {
   const filter = excerptFilter.value
   if (!filter) return props.attempts.map((attempt) => ({
-    ...attempt, excerpts: attempt.mistake.markedExcerpts, note: attempt.mistake.note,
+    ...attempt, excerpts: attempt.mistake.markedExcerpts, note: attempt.mistake.note, partNotes: attempt.mistake.partNotes,
   }))
   return props.attempts.flatMap((attempt) => {
+    const partNote = attempt.mistake.partNotes?.find(({ part }) => part === filter.part)?.text
     if (filter.text === undefined) {
       if (!attempt.mistake.parts.includes(filter.part)) return []
-      const excerpts = attempt.mistake.markedExcerpts.filter(({ part }) => part === filter.part)
-      return [{ ...attempt, excerpts, note: excerpts.length ? excerpts.map(({ note }) => note).filter(Boolean).join('\n') || attempt.mistake.note : attempt.mistake.note }]
+      const notes = attempt.mistake.markedExcerpts.filter(({ part }) => part === filter.part).map(({ note }) => note).filter(Boolean)
+      return [{ ...attempt, excerpts: [], note: partNote || notes.join('\n') || attempt.mistake.note, partNotes: undefined }]
     }
     const excerpt = attempt.mistake.markedExcerpts.find(({ part, text }) =>
       part === filter.part && normalizeExamExcerpt(text) === normalizeExamExcerpt(filter.text ?? ''),
     )
-    return excerpt ? [{ ...attempt, excerpts: [excerpt], note: excerpt.note ?? attempt.mistake.note }] : []
+    return excerpt ? [{ ...attempt, excerpts: [excerpt], note: excerpt.note ?? partNote ?? attempt.mistake.note, partNotes: undefined }] : []
   })
 })
 
@@ -136,12 +137,14 @@ async function openStemNote(event: MouseEvent | KeyboardEvent) {
           <strong>第 {{ attempt.roundNumber }} 刷</strong>
           <span v-if="excerptFilter?.part">第 {{ excerptFilter.part }} 问</span>
           <span v-else-if="attempt.mistake.parts.length">{{ attempt.mistake.parts.map((part) => `第 ${part} 问`).join('、') }}</span>
+          <a v-if="attempt.sourceUrl" :href="attempt.sourceUrl" target="_blank" rel="noopener noreferrer" class="grading-source">原批改</a>
         </header>
         <p v-for="excerpt in attempt.excerpts" :key="`${excerpt.part}:${excerpt.text}`">
           <mark :data-rewrite-tone="mistakeTone(excerpt.times)">「{{ excerpt.text }}」</mark>
         </p>
         <p v-if="attempt.note">{{ attempt.note }}</p>
-        <p v-else-if="!attempt.excerpts.length" class="note-empty">这次未写错因</p>
+        <p v-for="entry in attempt.partNotes" :key="entry.part"><b>第 {{ entry.part }} 问</b> {{ entry.text }}</p>
+        <p v-if="!attempt.note && !attempt.excerpts.length && !attempt.partNotes?.length" class="note-empty">这次未写错因</p>
         <details v-if="excerptFilter && question" class="excerpt-solution">
           <summary>这处的讲解</summary>
           <RewriteSolutionPanel v-if="question" :question="question" :mistake="attempt.mistake" :part="excerptFilter.part" />
@@ -216,6 +219,7 @@ async function openStemNote(event: MouseEvent | KeyboardEvent) {
 .question-note header { display: flex; gap: 8px; align-items: baseline; }
 .question-note header strong { color: var(--rewrite-ink); }
 .question-note header span, .note-empty { font-size: .81rem; }
+.grading-source { margin-inline-start: auto; padding-block: 7px; color: var(--rewrite-accent-dark); font-size: .8rem; text-decoration: underline; text-underline-offset: .16em; }
 .question-note p { margin: 2px 0 0; }
 .question-note mark { color: var(--tone); background: transparent; }
 .excerpt-solution { margin-top: 4px; }

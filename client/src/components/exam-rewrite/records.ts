@@ -4,11 +4,13 @@ import { containsExamExcerpt, normalizeExamExcerpt } from '@/components/exams-pa
 export type MistakeExcerpt = { part: number; text: string; note?: string }
 export type MistakeSolution = { part: number; markdown: string; codeBasis?: string; figure?: string }
 export type MistakeTopic = { part: number; name: string }
+export type MistakePartNote = { part: number; text: string }
 export type Mistake = {
   number: number
   parts: number[]
   note: string
   wholeParts?: number[]
+  partNotes?: MistakePartNote[]
   excerpts?: MistakeExcerpt[]
   solutions?: MistakeSolution[]
   topics?: MistakeTopic[]
@@ -22,6 +24,7 @@ export type RewriteRound = {
   scope: RoundScope
   checked: number[]
   mistakes: Mistake[]
+  sourceUrl?: string
 }
 type ChoiceMastery = { year: number; number: number; at: string }
 export type RewriteRecords = { rounds: RewriteRound[]; masteredChoices: ChoiceMastery[] }
@@ -36,7 +39,7 @@ export type ReviewMistake = Mistake & {
   markedExcerpts: Array<MistakeExcerpt & { times: number }>
 }
 
-export type QuestionMistakeAttempt = { roundNumber: number; date: string; mistake: ReviewMistake }
+export type QuestionMistakeAttempt = { roundNumber: number; date: string; mistake: ReviewMistake; sourceUrl?: string }
 
 export const storageKey = '408-exam-rewrite-v1'
 export const noteLimit = 800
@@ -107,7 +110,7 @@ export function buildReview(rounds: RewriteRound[], choiceNumbers: Set<number>, 
       const tagged = { ...mistake, times, partTimes, markedExcerpts }
       latestWrong.add(number)
       const attempts = byQuestion.get(number) ?? []
-      attempts.push({ roundNumber: index + 1, date: round.date, mistake: tagged })
+      attempts.push({ roundNumber: index + 1, date: round.date, mistake: tagged, sourceUrl: gradingSource(round.sourceUrl) })
       byQuestion.set(number, attempts)
       return tagged
     })
@@ -215,10 +218,12 @@ export function parseMistakes(input: string, questions: ReviewQuestion[]): Mista
       throw new Error(`第 ${number} 题的${kind}必须对应本轮已经标错的题或小问。`)
     }
     if (kind === '错因') {
-      const entry = part ? `第 ${part} 问：${text}` : text
-      const note = [mistake.note, entry].filter(Boolean).join('\n')
+      const existing = mistake.partNotes?.find((item) => item.part === part)
+      const note = [part ? existing?.text : mistake.note, text].filter(Boolean).join('\n')
       if (note.length > noteLimit) throw new Error(`第 ${number} 题的错因超过 ${noteLimit} 字。`)
-      mistake.note = note
+      if (!part) mistake.note = note
+      else if (existing) existing.text = note
+      else (mistake.partNotes ??= []).push({ part, text: note })
       const excerpts = mistake.excerpts?.filter((excerpt) => excerpt.part === part) ?? []
       if (excerpts.length === 1) excerpts[0].note = text
       continue
@@ -281,6 +286,10 @@ function isDate(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
 }
 
+export function gradingSource(value?: string) {
+  if (value && /^https:\/\/chatgpt\.com\/(?:g\/g-p-[a-z0-9-]+\/)?c\/[a-f0-9-]{36}$/i.test(value)) return value
+}
+
 function isRound(value: unknown): value is RewriteRound {
   if (!isObject(value)) return false
   const { id, year, date, updatedAt, scope, checked, mistakes } = value
@@ -293,9 +302,13 @@ function isRound(value: unknown): value is RewriteRound {
     if (!isObject(mistake) || typeof mistake.number !== 'number' || !checked.includes(mistake.number) ||
         seen.has(mistake.number) || !isNumberList(mistake.parts, true) ||
         typeof mistake.note !== 'string' || mistake.note.length > noteLimit) return false
-    const { parts, excerpts, wholeParts } = mistake
+    const { parts, excerpts, wholeParts, partNotes } = mistake
     if (wholeParts !== undefined && (!isNumberList(wholeParts, true) ||
       !wholeParts.every((part: unknown) => typeof part === 'number' && parts.includes(part)))) return false
+    if (partNotes !== undefined && (!Array.isArray(partNotes) || !partNotes.every((entry: unknown) =>
+      isObject(entry) && typeof entry.part === 'number' && parts.includes(entry.part) &&
+      typeof entry.text === 'string' && !!entry.text.trim() && entry.text.length <= noteLimit) ||
+      new Set(partNotes.map(({ part }) => part)).size !== partNotes.length)) return false
     if (excerpts !== undefined) {
       if (!Array.isArray(excerpts) || excerpts.length > maxExcerpts || !excerpts.every((excerpt: unknown) =>
         isObject(excerpt) && typeof excerpt.part === 'number' && (excerpt.part === 0 || parts.includes(excerpt.part)) &&

@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowDown, ArrowLeft, CircleCheck, Document, Download, List, MoreFilled, Plus, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowLeft, CircleCheck, Document, Download, List, MoreFilled, Plus, Reading, Upload } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
+import { lastKnowledgeLocation } from '@/router'
 import { getExamManifest, getExamPaper } from '@/services/examRepository'
 import RewritePicker from '@/components/exam-rewrite/RewritePicker.vue'
 import RewriteQuestionCard from '@/components/exam-rewrite/RewriteQuestionCard.vue'
@@ -9,13 +10,14 @@ import RewriteRoundDialog from '@/components/exam-rewrite/RewriteRoundDialog.vue
 import RewriteSolutionPanel from '@/components/exam-rewrite/RewriteSolutionPanel.vue'
 import { buildMistakeIndex, type MistakeLocation } from '@/components/exam-rewrite/mistakeIndex'
 import {
-  buildReview, loadRecords, mergeRecords, mistakeTone, parseBackup, recordTimestamp, reviewQuestion,
+  buildReview, gradingSource, loadRecords, mergeRecords, mistakeTone, parseBackup, recordTimestamp, reviewQuestion,
   sampleMasteredChoices, sampleRounds, sampleYear, serializeRecords, storageKey, updateRecords,
   type Mistake, type ReviewQuestion, type RewriteRecords, type RewriteRound, type RoundScope,
 } from '@/components/exam-rewrite/records'
 
 const router = useRouter()
 const route = useRoute()
+const knowledgeLocation = lastKnowledgeLocation(router)
 const years = ref<number[]>([])
 const questions = ref<ReviewQuestion[]>([])
 const records = ref<RewriteRecords>({ rounds: [], masteredChoices: [] })
@@ -230,6 +232,7 @@ async function saveRound(scope: RoundScope, checked: number[], mistakes: Mistake
         scope,
         checked,
         mistakes,
+        sourceUrl: session.editing?.sourceUrl,
       }
       return mergeRecords(current, { rounds: [round], masteredChoices: [] })
     })
@@ -337,10 +340,9 @@ function mistakeLabel(mistake: Mistake) {
   <main class="rewrite-page">
     <header class="rewrite-nav" aria-label="真题重刷工具栏">
       <div class="nav-inner">
-        <RouterLink
-          :to="{ name: 'exams', query: year ? { year } : {} }"
-          class="nav-icon" aria-label="返回历年真题" title="返回历年真题"
-        ><ArrowLeft aria-hidden="true" /></RouterLink>
+        <RouterLink :to="knowledgeLocation" class="knowledge-link" aria-label="返回知识点">
+          <Reading aria-hidden="true" />知识点
+        </RouterLink>
         <RewritePicker kind="year" :values="years" :selected="year" :disabled="!years.length" @select="selectYear" />
         <div class="nav-actions">
           <RewritePicker
@@ -358,6 +360,7 @@ function mistakeLabel(mistake: Mistake) {
               <button v-if="!demo" type="button" :disabled="!!storageError" @click="importFile?.click(); closeTools(true)"><Upload aria-hidden="true" />导入备份</button>
               <button v-if="!demo" type="button" :disabled="!!storageError" @click="openBackupText"><Document aria-hidden="true" />粘贴备份</button>
               <button v-if="!demo && years.includes(sampleYear)" type="button" @click="toggleDemo(true); closeTools(true)"><List aria-hidden="true" />查看三刷示例</button>
+              <RouterLink :to="{ name: 'exams', query: year ? { year } : {} }"><Document aria-hidden="true" />历年真题</RouterLink>
               <RouterLink to="/"><ArrowLeft aria-hidden="true" />返回 408 教材首页</RouterLink>
             </div>
           </details>
@@ -459,6 +462,7 @@ function mistakeLabel(mistake: Mistake) {
                     · 错 {{ excerpt.times }} 次
                   </p>
                   <p v-if="mistake.note">{{ mistake.note }}</p>
+                  <p v-for="entry in mistake.partNotes" :key="entry.part"><b>第 {{ entry.part }} 问</b> {{ entry.text }}</p>
                   <details
                     v-if="byNumber.has(mistake.number)" class="history-solution"
                     @toggle="toggleHistorySolution($event, `${item.round.id}:${mistake.number}`)"
@@ -472,6 +476,7 @@ function mistakeLabel(mistake: Mistake) {
                 </li>
               </ul>
               <p v-else>本轮批改的 {{ item.round.checked.length }} 道题全部做对。</p>
+              <a v-if="gradingSource(item.round.sourceUrl)" :href="gradingSource(item.round.sourceUrl)" target="_blank" rel="noopener noreferrer" class="text-button grading-link">查看原批改</a>
               <button v-if="!demo && item.number === history.length" type="button" class="text-button" :disabled="!ready" @click="openEditor(item.round)">编辑本轮</button>
             </div>
           </details>
@@ -550,6 +555,11 @@ function mistakeLabel(mistake: Mistake) {
   border-radius: 7px; color: var(--rewrite-muted); white-space: nowrap;
 }
 .nav-icon { width: 44px; }
+.knowledge-link {
+  display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 44px; padding-inline: 10px;
+  border-radius: 7px; color: var(--rewrite-accent-dark); background: var(--rewrite-surface); font-size: .86rem; font-weight: 670; white-space: nowrap;
+}
+.knowledge-link:hover { background: var(--rewrite-tint); }
 .nav-icon:hover, .rewrite-tools[open] > summary { color: var(--rewrite-accent-dark); background: var(--rewrite-surface); }
 .nav-inner svg, .tools-panel svg { width: 17px; height: 17px; flex: none; }
 .record-button { border: 1px solid var(--rewrite-line-strong); padding: 0 11px; color: var(--rewrite-accent-dark); font-size: .86rem; font-weight: 670; }
@@ -621,6 +631,7 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 .history-errors p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .text-button { display: inline-flex; align-items: center; min-height: 44px; color: var(--rewrite-accent-dark); font-size: .85rem; font-weight: 650; }
 .text-button:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
+.grading-link { margin-inline-end: 16px; text-decoration: underline; text-underline-offset: 3px; }
 .topic-search { width: min(100%, 20rem); min-height: 44px; margin-bottom: 12px; padding-inline: 10px; border: 1px solid var(--rewrite-line-strong); border-radius: 7px; }
 .topic-row { border-bottom: 1px solid var(--rewrite-line); }
 .topic-row > summary { display: flex; align-items: center; gap: 10px; min-height: 49px; list-style: none; cursor: pointer; font-weight: 650; }
@@ -646,6 +657,7 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 @media (max-width: 600px) {
   .nav-inner { width: calc(100% - 14px); min-height: 54px; gap: 2px; }
   .nav-actions { gap: 3px; }
+  .knowledge-link { gap: 4px; padding-inline: 5px; font-size: .8rem; }
   .essay-jumps { gap: 2px; }
   .record-button { gap: 4px; padding-inline: 5px; font-size: .8rem; }
   .record-button svg { width: 15px; height: 15px; }
