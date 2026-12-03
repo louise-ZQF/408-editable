@@ -7,6 +7,23 @@ async function saveRound(page: Page) {
   await expect(page.getByRole('dialog')).toHaveCount(0)
 }
 
+test('单一问题连同编号和理由要求整段变色，并列问题只标原句', async ({ page }) => {
+  await page.goto('/#/exam-rewrite?year=2021')
+  await page.getByRole('button', { name: '记录第一刷' }).click()
+  await page.getByText('批量粘贴错题', { exact: true }).click()
+  await page.locator('#rewrite-batch').fill('原文：44(2)「哪几位是 TLB 组号？」\n整段：44(3)\n错因：44(3)「LRU 要在同一组内比较。」')
+  await saveRound(page)
+
+  const essay = page.getByRole('article', { name: '第 44 题', exact: true })
+  const part = essay.getByRole('button', { name: '查看第 3 问错因' })
+  await expect(part).toHaveAttribute('data-rewrite-tone', 'first')
+  await expect(part.locator('.paper-subquestion-number')).toHaveCSS('color', 'rgb(165, 34, 56)')
+  await expect(part.getByText(/说明理由/)).toHaveCSS('color', 'rgb(165, 34, 56)')
+  await expect(essay.locator('[data-question-part="2"] mark')).toHaveText('哪几位是 TLB 组号？')
+  await part.click()
+  await expect(essay.getByRole('list', { name: '错因记录' })).toContainText('LRU 要在同一组内比较。')
+})
+
 test('重刷错题逐轮保存，单独标记小问，第四次错仍计数，做对后保留历史', async ({ page }) => {
   await page.goto('/#/exam-rewrite?year=2024')
   await page.getByRole('button', { name: '记录第一刷' }).click()

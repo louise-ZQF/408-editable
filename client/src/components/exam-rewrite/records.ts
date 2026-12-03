@@ -8,6 +8,7 @@ export type Mistake = {
   number: number
   parts: number[]
   note: string
+  wholeParts?: number[]
   excerpts?: MistakeExcerpt[]
   solutions?: MistakeSolution[]
   topics?: MistakeTopic[]
@@ -146,7 +147,7 @@ export function verifyExcerpt(source: string, excerpt: string) {
 export function parseMistakes(input: string, questions: ReviewQuestion[]): Mistake[] {
   const byNumber = new Map(questions.map((question) => [question.exam.number, question]))
   const lines = input.split(/\r?\n/)
-  const isDetailLine = (line: string) => /^\s*(?:原文|错因|解析|原答|错点|未作答)\s*[:：]/.test(line)
+  const isDetailLine = (line: string) => /^\s*(?:原文|整段|错因|解析|原答|错点|未作答)\s*[:：]/.test(line)
   const tokens = lines.filter((line) => !isDetailLine(line))
     .map((line) => line.normalize('NFKC'))
     .map((line) => line.replace(/^\s*(?:选择题?|大题|综合题|错题)\s*:/, '').trim())
@@ -187,6 +188,20 @@ export function parseMistakes(input: string, questions: ReviewQuestion[]): Mista
     const parts = [...new Set([...(previous?.parts ?? []), partNumber])].filter(Boolean).sort((a, b) => a - b)
     const excerpts = mergeExcerpts(previous?.excerpts ?? [], [{ part: partNumber, text }])
     mistakes.set(number, { number, parts, excerpts, note: '' })
+  }
+  for (const line of lines.filter((line) => /^\s*整段\s*[:：]/.test(line))) {
+    const match = /^\s*整段:\s*(\d+)\s*\(([1-9]\d?)\)\s*$/.exec(line.normalize('NFKC'))
+    if (!match) throw new Error('整段标记请单独写一行，例如：整段：44(3)。')
+    const number = Number(match[1])
+    const part = Number(match[2])
+    const question = byNumber.get(number)
+    if (!question?.parts.some((item) => item.number === part)) {
+      throw new Error(`第 ${number} 题的小问编号有误，请核对原题和本轮范围。`)
+    }
+    const mistake = mistakes.get(number) ?? { number, parts: [], note: '' }
+    mistake.parts = [...new Set([...mistake.parts, part])].sort((a, b) => a - b)
+    mistake.wholeParts = [...new Set([...(mistake.wholeParts ?? []), part])].sort((a, b) => a - b)
+    mistakes.set(number, mistake)
   }
   const codeBases: { mistake: Mistake; part: number; text: string }[] = []
   for (const line of lines.filter((line) => /^\s*(?:错因|解析|原答|错点)\s*[:：]/.test(line))) {
@@ -278,7 +293,9 @@ function isRound(value: unknown): value is RewriteRound {
     if (!isObject(mistake) || typeof mistake.number !== 'number' || !checked.includes(mistake.number) ||
         seen.has(mistake.number) || !isNumberList(mistake.parts, true) ||
         typeof mistake.note !== 'string' || mistake.note.length > noteLimit) return false
-    const { parts, excerpts } = mistake
+    const { parts, excerpts, wholeParts } = mistake
+    if (wholeParts !== undefined && (!isNumberList(wholeParts, true) ||
+      !wholeParts.every((part: unknown) => typeof part === 'number' && parts.includes(part)))) return false
     if (excerpts !== undefined) {
       if (!Array.isArray(excerpts) || excerpts.length > maxExcerpts || !excerpts.every((excerpt: unknown) =>
         isObject(excerpt) && typeof excerpt.part === 'number' && (excerpt.part === 0 || parts.includes(excerpt.part)) &&

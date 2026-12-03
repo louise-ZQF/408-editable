@@ -29,11 +29,12 @@ const confirmed = ref(false)
 const unattempted = ref<number[]>([])
 const excerptErrors = ref(new Map<string, string>())
 const pasteInstructions = `请按我给出的 408 真题年份和刷题轮次，整理这一轮错题。只列这一轮实际做过且做错的题。
-用纯文本写题号和括号里的小问编号。一个小问里有多个并列问题时，只摘取实际答错的那句话，每段原文单独写一行。网页只给这段文字上色。暂时只能确认小问编号时，记录小问和错因即可。
+用纯文本写题号和括号里的小问编号。一个小问只有一个作答目标且该目标答错时，用「整段」标出。整段包括小问编号、条件和附带的「说明理由」或「给出过程」。一个小问有多个独立作答项时，每个实际答错的问句用一条「原文」，可摘入该句专属的理由要求。暂时只能确认小问编号时，记录小问和错因即可。
 示例（请换成实际题号）：
 选择：8、19
-大题：44(2)、46(1)(3)
+大题：44(2)(3)、46(1)(3)
 原文：44(2)「哪几位是 TLB 组号？」
+整段：44(3)
 错因：44(2)「从页内偏移里取了组号。」
 错点：44(2)「TLB 组号」
 解析：44(2)「**答案**：虚拟地址第 14～12 位。⏎**讲解**：页内偏移占低 12 位，8 组需要 3 位，所以从第 12 位起取 3 位。⏎![TLB 组号位置](可直接打开的图片网址)」
@@ -79,11 +80,19 @@ function toggle(number: number, part?: number) {
   const next = parts.includes(part) ? parts.filter((value) => value !== part) : [...parts, part].sort((a, b) => a - b)
   if (next.length) errors.value.set(number, {
     number, parts: next, note: previous?.note ?? '',
+    wholeParts: previous?.wholeParts?.filter((part) => next.includes(part)),
     excerpts: previous?.excerpts?.filter((excerpt) => !excerpt.part || next.includes(excerpt.part)),
     solutions: previous?.solutions?.filter((solution) => next.includes(solution.part)),
     topics: previous?.topics?.filter((topic) => !topic.part || next.includes(topic.part)),
   })
   else errors.value.delete(number)
+}
+
+function toggleWholePart(number: number, part: number) {
+  const mistake = errors.value.get(number)
+  if (!mistake?.parts.includes(part)) return
+  const current = mistake.wholeParts ?? []
+  mistake.wholeParts = current.includes(part) ? current.filter((item) => item !== part) : [...current, part].sort((a, b) => a - b)
 }
 
 function excerptSources(question: ReviewQuestion) {
@@ -133,13 +142,14 @@ function applyBatch() {
       const previous = next.get(mistake.number)
       const parts = [...new Set([...(previous?.parts ?? []), ...mistake.parts])].sort((a, b) => a - b)
       const excerpts = mergeExcerpts(previous?.excerpts ?? [], mistake.excerpts ?? [])
+      const wholeParts = [...new Set([...(previous?.wholeParts ?? []), ...(mistake.wholeParts ?? [])])].sort((a, b) => a - b)
       const solutions = new Map((previous?.solutions ?? []).map((solution) => [solution.part, solution]))
       for (const solution of mistake.solutions ?? []) {
         solutions.set(solution.part, { ...solutions.get(solution.part), ...solution })
       }
       const topics = new Map([...(previous?.topics ?? []), ...(mistake.topics ?? [])].map((topic) => [`${topic.part}:${topic.name}`, topic]))
       next.set(mistake.number, {
-        ...mistake, parts, excerpts, note: mistake.note || previous?.note || '',
+        ...mistake, parts, excerpts, wholeParts, note: mistake.note || previous?.note || '',
         solutions: [...solutions.values()].filter((solution) => parts.length ? parts.includes(solution.part) : solution.part === 0),
         topics: [...topics.values()].filter((topic) => !topic.part || parts.includes(topic.part)),
       })
@@ -203,10 +213,10 @@ function save() {
 
         <details class="batch">
           <summary>批量粘贴错题</summary>
-          <label for="rewrite-batch">写错题号和小问。要给题干上色，另起一行粘贴实际答错的原句。</label>
+          <label for="rewrite-batch">单一问题用「整段」，并列问题用「原文」标实际答错的句子。</label>
           <textarea
             id="rewrite-batch" v-model="batch" rows="3"
-            placeholder="选择：8、19&#10;大题：44(2)、46(1)(3)&#10;原文：44(2)「哪几位是 TLB 组号？」"
+            placeholder="选择：8、19&#10;大题：44(2)(3)&#10;原文：44(2)「哪几位是 TLB 组号？」&#10;整段：44(3)"
             @input="batchError = ''; batchStatus = ''"
           />
           <div class="batch-actions">
@@ -257,14 +267,20 @@ function save() {
               >{{ question.parts.length ? '整题未细分' : '整题未全对' }}</button>
             </div>
             <div v-if="errors.has(question.exam.number)" class="excerpt-editors">
-              <RewriteExcerptInput
-                v-for="part in excerptSources(question)"
-                :key="part.number" :question-number="question.exam.number" :part="part"
-                :excerpts="errors.get(question.exam.number)?.excerpts?.filter((excerpt) => excerpt.part === part.number).map(({ text }) => text) ?? []"
-                :error="excerptErrors.get(`${question.exam.number}.${part.number}`)"
-                @add="editExcerpt(question.exam.number, part.number, $event)"
-                @remove="editExcerpt(question.exam.number, part.number, $event, true)"
-              />
+              <div v-for="part in excerptSources(question)" :key="part.number">
+                <label v-if="part.number" class="whole-part-option">
+                  <input type="checkbox" :checked="errors.get(question.exam.number)?.wholeParts?.includes(part.number) ?? false"
+                    @change="toggleWholePart(question.exam.number, part.number)" />第 {{ part.number }} 问整段标记
+                </label>
+                <RewriteExcerptInput
+                  v-if="!errors.get(question.exam.number)?.wholeParts?.includes(part.number)"
+                  :question-number="question.exam.number" :part="part"
+                  :excerpts="errors.get(question.exam.number)?.excerpts?.filter((excerpt) => excerpt.part === part.number).map(({ text }) => text) ?? []"
+                  :error="excerptErrors.get(`${question.exam.number}.${part.number}`)"
+                  @add="editExcerpt(question.exam.number, part.number, $event)"
+                  @remove="editExcerpt(question.exam.number, part.number, $event, true)"
+                />
+              </div>
             </div>
           </div>
         </fieldset>
@@ -334,6 +350,8 @@ textarea { display: block; width: 100%; margin: 5px 0 8px; padding: 8px 10px; bo
 .essay-label { display: grid; width: 116px; flex: none; }
 .essay-buttons { display: flex; flex-wrap: wrap; gap: 6px; }
 .excerpt-editors { display: grid; grid-column: 2; gap: 5px; min-width: 0; }
+.whole-part-option { display: flex; align-items: center; gap: 7px; min-height: 34px; font-size: .85rem; cursor: pointer; }
+.whole-part-option input { accent-color: var(--rewrite-accent-dark); }
 .essay-buttons .whole { padding-inline: 10px; font-size: .8rem; }
 .note-list { margin-bottom: 0; }
 .error { margin: 6px 0; color: #a11d33; font-size: .9rem; }

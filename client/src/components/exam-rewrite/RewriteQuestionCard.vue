@@ -17,7 +17,7 @@ const props = defineProps<{
 const emit = defineEmits<{ master: [] }>()
 
 const openPanel = ref<'note' | 'answer'>()
-const excerptFilter = ref<{ part: number; text: string }>()
+const excerptFilter = ref<{ part: number; text?: string }>()
 const notes = ref<HTMLElement>()
 watch(() => props.closedBook, (closed) => {
   if (closed) openPanel.value = undefined
@@ -33,14 +33,23 @@ const partHighlights = computed(() => {
   }
   return byPart
 })
+function wholePartTone(part: number) {
+  if (!props.closedBook && props.mistake.wholeParts?.includes(part)) return mistakeTone(props.mistake.partTimes[part])
+}
+
 const displayedAttempts = computed(() => {
   const filter = excerptFilter.value
   if (!filter) return props.attempts.map((attempt) => ({
     ...attempt, excerpts: attempt.mistake.markedExcerpts, note: attempt.mistake.note,
   }))
   return props.attempts.flatMap((attempt) => {
+    if (filter.text === undefined) {
+      if (!attempt.mistake.parts.includes(filter.part)) return []
+      const excerpts = attempt.mistake.markedExcerpts.filter(({ part }) => part === filter.part)
+      return [{ ...attempt, excerpts, note: excerpts.length ? excerpts.map(({ note }) => note).filter(Boolean).join('\n') || attempt.mistake.note : attempt.mistake.note }]
+    }
     const excerpt = attempt.mistake.markedExcerpts.find(({ part, text }) =>
-      part === filter.part && normalizeExamExcerpt(text) === normalizeExamExcerpt(filter.text),
+      part === filter.part && normalizeExamExcerpt(text) === normalizeExamExcerpt(filter.text ?? ''),
     )
     return excerpt ? [{ ...attempt, excerpts: [excerpt], note: excerpt.note ?? attempt.mistake.note }] : []
   })
@@ -52,11 +61,13 @@ function toggleNotes() {
   openPanel.value = wasShowingAll ? undefined : 'note'
 }
 
-async function openExcerpt(event: MouseEvent | KeyboardEvent) {
+async function openStemNote(event: MouseEvent | KeyboardEvent) {
   if (props.closedBook || ('key' in event && event.key !== 'Enter' && event.key !== ' ')) return
-  const mark = (event.target as Element | null)?.closest<HTMLElement>('[data-rewrite-excerpt]')
-  const text = mark?.dataset.rewriteExcerpt
-  if (!text || (!('key' in event) && window.getSelection()?.toString())) return
+  const target = event.target as Element | null
+  if (target?.closest('a,button') || (!('key' in event) && window.getSelection()?.toString())) return
+  const mark = target?.closest<HTMLElement>('[data-rewrite-excerpt], [data-rewrite-whole-part]')
+  if (!mark) return
+  const text = mark.dataset.rewriteExcerpt
   event.preventDefault()
   const part = Number(mark.closest<HTMLElement>('[data-question-part]')?.dataset.questionPart ?? 0)
   excerptFilter.value = { part, text }
@@ -72,7 +83,7 @@ async function openExcerpt(event: MouseEvent | KeyboardEvent) {
     <h4 :id="`rewrite-title-${mistake.number}`" class="question-index" :aria-label="`第 ${mistake.number} 题`">{{ mistake.number }}.</h4>
     <div class="question-content">
       <template v-if="question">
-        <div class="question-stem" @click="openExcerpt" @keydown="openExcerpt">
+        <div class="question-stem" @click="openStemNote" @keydown="openStemNote">
           <ExamMarkdown
             v-if="question.stem" :source="question.stem" :highlights="partHighlights.get(0)"
             :paper="{ score: question.exam.questionType === 'comprehensive' ? question.exam.score : undefined }"
@@ -80,7 +91,12 @@ async function openExcerpt(event: MouseEvent | KeyboardEvent) {
           <ExamMarkdown
             v-for="part in question.parts" :key="part.number" :source="part.text"
             :data-question-part="part.number" class="stem-part" :paper="{ numbered: true }"
-            :highlights="partHighlights.get(part.number)"
+            :data-rewrite-tone="wholePartTone(part.number)"
+            :data-rewrite-whole-part="wholePartTone(part.number) ? '' : undefined"
+            :role="wholePartTone(part.number) ? 'button' : undefined"
+            :tabindex="wholePartTone(part.number) ? 0 : undefined"
+            :aria-label="wholePartTone(part.number) ? `查看第 ${part.number} 问错因` : undefined"
+            :highlights="wholePartTone(part.number) ? undefined : partHighlights.get(part.number)"
           />
         </div>
         <ol v-if="question.exam.options.length" class="options">
@@ -170,6 +186,9 @@ async function openExcerpt(event: MouseEvent | KeyboardEvent) {
 .question-stem :deep(mark[data-rewrite-excerpt]) { cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em; }
 .question-stem :deep(mark[data-rewrite-excerpt]:focus-visible) { outline: 2px solid var(--rewrite-accent); outline-offset: 2px; }
 .stem-part { scroll-margin-top: var(--rewrite-question-scroll-margin, 81px); }
+.question-stem .stem-part[data-rewrite-whole-part] { color: var(--tone); cursor: pointer; }
+.stem-part[data-rewrite-whole-part] :deep(code), .stem-part[data-rewrite-whole-part] :deep(strong) { color: inherit; }
+.stem-part[data-rewrite-whole-part]:focus-visible { outline: 2px solid var(--rewrite-accent); outline-offset: 2px; }
 .stem-part :deep(p:first-child:has(> .paper-subquestion-number)) { --subquestion-indent: 1.7em; padding-inline-start: var(--subquestion-indent); }
 .stem-part :deep(p:first-child:has(> .paper-subquestion-number--wide)) { --subquestion-indent: 2.55em; }
 .stem-part :deep(.paper-subquestion-number) { display: inline-block; width: var(--subquestion-indent); margin-inline-start: calc(-1 * var(--subquestion-indent)); white-space: nowrap; }
