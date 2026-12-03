@@ -29,7 +29,7 @@ const confirmed = ref(false)
 const unattempted = ref<number[]>([])
 const excerptErrors = ref(new Map<string, string>())
 const pasteInstructions = `请按我给出的 408 真题年份和刷题轮次，整理这一轮错题。只列这一轮实际做过且做错的题。
-用纯文本写题号和括号里的小问编号。确实知道错在哪句话时，可以附上对应的小问编号和题干原文，每段原文单独写一行。
+用纯文本写题号和括号里的小问编号。一个小问里有多个并列问题时，只摘取实际答错的那句话，每段原文单独写一行。网页只给这段文字上色。暂时只能确认小问编号时，记录小问和错因即可。
 示例（请换成实际题号）：
 选择：8、19
 大题：44(2)、46(1)(3)
@@ -203,7 +203,7 @@ function save() {
 
         <details class="batch">
           <summary>批量粘贴错题</summary>
-          <label for="rewrite-batch">粘贴本轮错题。大题用括号写错的小问，可另起一行添加原文、错因或解析。</label>
+          <label for="rewrite-batch">写错题号和小问。要给题干上色，另起一行粘贴实际答错的原句。</label>
           <textarea
             id="rewrite-batch" v-model="batch" rows="3"
             placeholder="选择：8、19&#10;大题：44(2)、46(1)(3)&#10;原文：44(2)「哪几位是 TLB 组号？」"

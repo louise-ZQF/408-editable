@@ -81,7 +81,6 @@ async function openExcerpt(event: MouseEvent | KeyboardEvent) {
             v-for="part in question.parts" :key="part.number" :source="part.text"
             :data-question-part="part.number" class="stem-part" :paper="{ numbered: true }"
             :highlights="partHighlights.get(part.number)"
-            :data-rewrite-tone="closedBook || partHighlights.has(part.number) ? undefined : mistakeTone(mistake.partTimes[part.number] ?? 0)"
           />
         </div>
         <ol v-if="question.exam.options.length" class="options">
@@ -170,7 +169,6 @@ async function openExcerpt(event: MouseEvent | KeyboardEvent) {
 .question-stem :deep(mark[data-rewrite-tone]) { color: var(--tone); background: transparent; }
 .question-stem :deep(mark[data-rewrite-excerpt]) { cursor: pointer; text-decoration: underline dotted; text-underline-offset: .2em; }
 .question-stem :deep(mark[data-rewrite-excerpt]:focus-visible) { outline: 2px solid var(--rewrite-accent); outline-offset: 2px; }
-.question-stem .stem-part[data-rewrite-tone], .stem-part[data-rewrite-tone] :deep(*) { color: var(--tone); }
 .stem-part { scroll-margin-top: var(--rewrite-question-scroll-margin, 81px); }
 .stem-part :deep(p:first-child:has(> .paper-subquestion-number)) { --subquestion-indent: 1.7em; padding-inline-start: var(--subquestion-indent); }
 .stem-part :deep(p:first-child:has(> .paper-subquestion-number--wide)) { --subquestion-indent: 2.55em; }

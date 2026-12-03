@@ -27,8 +27,9 @@ test('重刷错题逐轮保存，单独标记小问，第四次错仍计数，�
   const pending = page.getByRole('region', { name: '待重刷' })
   const essay = pending.getByRole('article', { name: '第 44 题' })
   await expect(essay.locator('[data-question-part="2"] p').first()).toBeVisible()
-  await expect(essay.locator('[data-question-part="2"]')).toHaveAttribute('data-rewrite-tone', 'first')
-  await expect(essay.locator('[data-question-part="2"] p').first()).toHaveCSS('color', 'rgb(165, 34, 56)')
+  await expect(essay.locator('[data-question-part="2"]')).not.toHaveAttribute('data-rewrite-tone')
+  await expect(essay.locator('[data-question-part="2"] p').first()).toHaveCSS('color', 'rgb(33, 41, 35)')
+  await expect(essay.locator('.parts-preview').getByText('第 2 问 · 错 1 次')).toHaveAttribute('data-rewrite-tone', 'first')
   await expect(essay.locator('[data-question-part="3"]')).not.toHaveAttribute('data-rewrite-tone')
 
   for (const [number, tone] of [[2, 'second'], [3, 'third'], [4, 'repeated']] as const) {
