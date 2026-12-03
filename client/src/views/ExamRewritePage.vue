@@ -37,6 +37,9 @@ const backupText = ref('')
 const backupError = ref('')
 const importingText = ref(false)
 const toolsMenu = ref<HTMLDetailsElement>()
+const nav = ref<HTMLElement>()
+const navHeight = ref(0)
+let navObserver: ResizeObserver | undefined
 const activeSection = ref<'pending' | 'history' | 'topics'>('pending')
 const closedBook = ref(false)
 const topicSearch = ref('')
@@ -131,8 +134,18 @@ onMounted(() => {
   refreshStorage()
   void loadYears()
   window.addEventListener('storage', onStorage)
+  const header = nav.value
+  if (header) {
+    const measure = () => { navHeight.value = Math.ceil(header.getBoundingClientRect().height) }
+    measure()
+    navObserver = new ResizeObserver(measure)
+    navObserver.observe(header)
+  }
 })
-onBeforeUnmount(() => window.removeEventListener('storage', onStorage))
+onBeforeUnmount(() => {
+  window.removeEventListener('storage', onStorage)
+  navObserver?.disconnect()
+})
 
 function jumpToQuestion(number: number) {
   const target = document.getElementById(`rewrite-question-${number}`)
@@ -158,7 +171,7 @@ async function openIndexedMistake() {
     const part = location.part && document.getElementById(`rewrite-question-${location.number}`)
       ?.querySelector<HTMLElement>(`[data-question-part="${location.part}"]`)
     if (part) {
-      part.tabIndex = -1
+      if (!part.hasAttribute('tabindex')) part.tabIndex = -1
       part.focus({ preventScroll: true })
       part.scrollIntoView({ block: 'start' })
     } else jumpToQuestion(location.number)
@@ -337,8 +350,8 @@ function mistakeLabel(mistake: Mistake) {
 </script>
 
 <template>
-  <main class="rewrite-page">
-    <header class="rewrite-nav" aria-label="真题重刷工具栏">
+  <main class="rewrite-page" :style="navHeight ? { '--rewrite-question-scroll-margin': `${navHeight + 12}px` } : undefined">
+    <header ref="nav" class="rewrite-nav" aria-label="真题重刷工具栏">
       <div class="nav-inner">
         <RouterLink :to="knowledgeLocation" class="knowledge-link" aria-label="返回知识点">
           <Reading aria-hidden="true" />知识点
@@ -649,7 +662,6 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 .backup-dialog textarea { display: block; width: 100%; margin-bottom: 8px; padding: 8px; border: 1px solid var(--rewrite-line-strong); border-radius: 5px; resize: vertical; }
 .backup-actions { display: flex; justify-content: flex-end; gap: 14px; }
 @media (max-width: 800px) {
-  .rewrite-page:has(.essay-jumps) { --rewrite-question-scroll-margin: 112px; }
   .nav-inner { flex-wrap: wrap; }
   .essay-jumps { flex: 0 0 100%; margin: 0 0 5px; }
   .essay-jumps button { flex: 0 1 44px; min-width: 0; }
