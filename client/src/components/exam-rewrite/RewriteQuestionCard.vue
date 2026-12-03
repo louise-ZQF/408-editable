@@ -86,12 +86,12 @@ async function openStemNote(event: MouseEvent | KeyboardEvent) {
       <template v-if="question">
         <div class="question-stem" @click="openStemNote" @keydown="openStemNote">
           <ExamMarkdown
-            v-if="question.stem" :source="question.stem" :highlights="partHighlights.get(0)"
+            v-if="question.stem" :source="question.stem" :highlights="partHighlights.get(0)" question-lines
             :paper="{ score: question.exam.questionType === 'comprehensive' ? question.exam.score : undefined }"
           />
           <ExamMarkdown
             v-for="part in question.parts" :key="part.number" :source="part.text"
-            :data-question-part="part.number" class="stem-part" :paper="{ numbered: true }"
+            :data-question-part="part.number" class="stem-part" :paper="{ numbered: true }" question-lines
             :data-rewrite-tone="wholePartTone(part.number)"
             :data-rewrite-whole-part="wholePartTone(part.number) ? '' : undefined"
             :role="wholePartTone(part.number) ? 'button' : undefined"

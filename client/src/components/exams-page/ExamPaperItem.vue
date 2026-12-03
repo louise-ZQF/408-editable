@@ -222,7 +222,7 @@ onBeforeUnmount(() => {
         </span>
         <div class="min-w-0 max-w-[1010px]">
           <section aria-label="题干">
-            <ExamMarkdown :source="currentExam.stem" />
+            <ExamMarkdown :source="currentExam.stem" question-lines />
           </section>
 
           <div v-if="currentExam.options.length" class="mt-7">
@@ -321,7 +321,7 @@ onBeforeUnmount(() => {
     </span>
     <div class="min-w-0 max-w-[1010px]">
       <section aria-label="题干">
-        <ExamMarkdown :source="currentExam.stem" />
+        <ExamMarkdown :source="currentExam.stem" question-lines />
       </section>
 
       <div v-if="currentExam.options.length" class="mt-7">

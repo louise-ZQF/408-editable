@@ -1,4 +1,57 @@
 const plainSubscript = /\b([A-Za-z])_([A-Za-z]|\d+)\b/g
+const questionMark = /[？?]/
+const questionEnding = /[？?！!」』”’）)】》]/
+const protectedQuestionContent = 'pre, code, a, .katex, .code-line, math, mjx-container'
+
+export function splitPaperQuestionLines(html: string) {
+  if (!questionMark.test(html)) return html
+  const template = document.createElement('template')
+  template.innerHTML = html
+
+  for (const block of template.content.querySelectorAll('p, li')) {
+    if (block.closest('table, pre')) continue
+    const walker = document.createTreeWalker(block, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+    let pending: { node: Text; offset: number } | undefined
+    const breaks = new Map<Text, number[]>()
+
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (node instanceof Element) {
+        if (node.matches('br') && node.closest('p, li') === block) pending = undefined
+        continue
+      }
+      const text = node as Text
+      if (text.parentElement?.closest('p, li') !== block) continue
+      const literal = Boolean(text.parentElement.closest(protectedQuestionContent))
+      for (let index = 0; index < text.length; index++) {
+        const character = text.data[index]
+        if (/\s/.test(character)) continue
+        if (!literal && (questionMark.test(character) || (pending && questionEnding.test(character)))) {
+          pending = { node: text, offset: index + 1 }
+        } else if (pending) {
+          const offsets = breaks.get(pending.node) ?? []
+          offsets.push(pending.offset)
+          breaks.set(pending.node, offsets)
+          pending = undefined
+        }
+      }
+    }
+
+    for (const [node, offsets] of breaks) {
+      const output = document.createDocumentFragment()
+      let cursor = 0
+      for (const offset of offsets) {
+        output.append(node.data.slice(cursor, offset))
+        const lineBreak = document.createElement('br')
+        lineBreak.className = 'paper-question-break'
+        output.append(lineBreak)
+        cursor = offset
+      }
+      output.append(node.data.slice(cursor))
+      node.replaceWith(output)
+    }
+  }
+  return template.innerHTML
+}
 
 export function formatPaperQuestionNumber(html: string) {
   return html.replace(

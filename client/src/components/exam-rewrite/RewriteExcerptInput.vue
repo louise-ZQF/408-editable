@@ -39,7 +39,7 @@ function addExcerpt() {
   <details class="excerpt-input">
     <summary>第 {{ questionNumber }} 题<template v-if="part.number">第 {{ part.number }} 问</template> · 标记题干原文<template v-if="excerpts.length">（{{ excerpts.length }} 段）</template></summary>
     <div ref="source" class="excerpt-source">
-      <ExamMarkdown :source="part.text" :highlights="excerpts.map((text) => ({ text, tone: 'first' }))" />
+      <ExamMarkdown :source="part.text" :highlights="excerpts.map((text) => ({ text, tone: 'first' }))" question-lines />
     </div>
     <label :for="`excerpt-${questionNumber}-${part.number}`">选中上方原文，或把原文粘贴到这里。</label>
     <div class="excerpt-controls">
