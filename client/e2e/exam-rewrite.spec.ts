@@ -178,8 +178,11 @@ test('将 2021 年 TLB 题的原文半句标色，其他原文保持原色，重
   await expect(page.getByRole('alert')).toContainText('没有在对应小问的题干中找到')
   await input.clear()
   await page.locator('.excerpt-source p').evaluate((node) => {
-    const text = node.firstChild as Text
     const phrase = '哪几位是 TLB 组号？'
+    const text = Array.from(node.childNodes).find((child): child is Text =>
+      child instanceof Text && child.data.includes(phrase),
+    )
+    if (!text) throw new Error('未找到分行后的 TLB 组号问句')
     const start = text.data.indexOf(phrase)
     const selection = window.getSelection()!
     selection.setBaseAndExtent(text, start, text, start + phrase.length)
