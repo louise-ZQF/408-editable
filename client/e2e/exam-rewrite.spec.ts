@@ -32,7 +32,7 @@ test('单一问题连同编号和理由要求整段变色，并列问题只标�
   await expect(part.locator('.paper-subquestion-number')).toHaveCSS('color', 'rgb(165, 34, 56)')
   await expect(part.getByText(/说明理由/)).toHaveCSS('color', 'rgb(165, 34, 56)')
   const twoAsks = essay.locator('[data-question-part="2"]')
-  await expect(twoAsks.locator('br.paper-question-break')).toHaveCount(1)
+  await expect(twoAsks.locator('br')).toHaveCount(0)
   await expect(twoAsks.locator('mark')).toHaveText('哪几位是 TLB 组号？')
   await part.click()
   await expect(essay.getByRole('list', { name: '错因记录' })).toContainText('LRU 要在同一组内比较。')

@@ -2,13 +2,12 @@
 import { computed } from "vue";
 import { renderExamMarkdown } from "./examMarkdown";
 import { highlightExamText, type ExamTextHighlight } from "./examTextHighlights";
-import { formatExamPaperTypography, formatPaperQuestionNumber, splitPaperQuestionLines } from "./examPaperTypography";
+import { formatExamPaperTypography, formatPaperQuestionNumber } from "./examPaperTypography";
 
 const props = defineProps<{
   source?: string;
   inline?: boolean;
   highlights?: ExamTextHighlight[];
-  questionLines?: boolean;
   paper?: boolean | { numbered?: boolean; score?: number };
 }>();
 
@@ -17,8 +16,7 @@ const html = computed(() => {
   const rendered = renderExamMarkdown(props.source);
   const structured = paper?.numbered ? formatPaperQuestionNumber(rendered) : rendered;
   const marked = props.highlights?.length ? highlightExamText(structured, props.highlights) : structured;
-  const formatted = props.paper ? formatExamPaperTypography(marked, paper?.score) : marked;
-  return props.questionLines ? splitPaperQuestionLines(formatted) : formatted;
+  return props.paper ? formatExamPaperTypography(marked, paper?.score) : marked;
 });
 </script>
 
