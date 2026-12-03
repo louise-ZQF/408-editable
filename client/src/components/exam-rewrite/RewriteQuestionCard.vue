@@ -35,10 +35,15 @@ const partHighlights = computed(() => {
 })
 const displayedAttempts = computed(() => {
   const filter = excerptFilter.value
-  if (!filter) return props.attempts
-  return props.attempts.filter(({ mistake }) => mistake.markedExcerpts.some(({ part, text }) =>
-    part === filter.part && normalizeExamExcerpt(text) === normalizeExamExcerpt(filter.text),
-  ))
+  if (!filter) return props.attempts.map((attempt) => ({
+    ...attempt, excerpts: attempt.mistake.markedExcerpts, note: attempt.mistake.note,
+  }))
+  return props.attempts.flatMap((attempt) => {
+    const excerpt = attempt.mistake.markedExcerpts.find(({ part, text }) =>
+      part === filter.part && normalizeExamExcerpt(text) === normalizeExamExcerpt(filter.text),
+    )
+    return excerpt ? [{ ...attempt, excerpts: [excerpt], note: excerpt.note ?? attempt.mistake.note }] : []
+  })
 })
 
 function toggleNotes() {
@@ -84,7 +89,6 @@ async function openExcerpt(event: MouseEvent | KeyboardEvent) {
             <span class="option-key">{{ option.key }}.</span> <ExamMarkdown :source="option.text" inline paper />
           </li>
         </ol>
-        <p v-if="!closedBook && question.exam.questionType === 'comprehensive' && !mistake.parts.length && !mistake.markedExcerpts.length" class="whole-note">本轮整题未全对，未标具体小问。</p>
       </template>
       <p v-else>题库目前没有这道题的题干，原有错题记录仍可查看。</p>
     </div>
@@ -115,13 +119,14 @@ async function openExcerpt(event: MouseEvent | KeyboardEvent) {
       <li v-for="attempt in displayedAttempts" :key="attempt.roundNumber">
         <header>
           <strong>第 {{ attempt.roundNumber }} 刷</strong>
-          <span v-if="attempt.mistake.parts.length">{{ attempt.mistake.parts.map((part) => `第 ${part} 问`).join('、') }}</span>
+          <span v-if="excerptFilter?.part">第 {{ excerptFilter.part }} 问</span>
+          <span v-else-if="attempt.mistake.parts.length">{{ attempt.mistake.parts.map((part) => `第 ${part} 问`).join('、') }}</span>
         </header>
-        <p v-for="excerpt in attempt.mistake.markedExcerpts" :key="`${excerpt.part}:${excerpt.text}`">
+        <p v-for="excerpt in attempt.excerpts" :key="`${excerpt.part}:${excerpt.text}`">
           <mark :data-rewrite-tone="mistakeTone(excerpt.times)">「{{ excerpt.text }}」</mark>
         </p>
-        <p v-if="attempt.mistake.note">{{ attempt.mistake.note }}</p>
-        <p v-else-if="!attempt.mistake.markedExcerpts.length" class="note-empty">这次未写错因</p>
+        <p v-if="attempt.note">{{ attempt.note }}</p>
+        <p v-else-if="!attempt.excerpts.length" class="note-empty">这次未写错因</p>
         <details v-if="excerptFilter && question" class="excerpt-solution">
           <summary>这处的讲解</summary>
           <RewriteSolutionPanel v-if="question" :question="question" :mistake="attempt.mistake" :part="excerptFilter.part" />
@@ -177,7 +182,7 @@ async function openExcerpt(event: MouseEvent | KeyboardEvent) {
 .options li { display: flex; align-items: baseline; min-width: 0; gap: 6px; }
 .option-key { flex: none; font: 700 1rem / 1.65 var(--exam-paper-font); }
 .options :deep(.code-lined-markdown) { overflow: visible; }
-.question-note, .whole-note { margin: 0; color: var(--rewrite-muted); font-size: .86rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+.question-note { margin: 0; color: var(--rewrite-muted); font-size: .86rem; overflow-wrap: anywhere; white-space: pre-wrap; }
 .question-actions, .question-note, .solution { grid-column: 2; min-width: 0; }
 .question-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 0 9px; min-height: 44px; margin-top: 1px; color: var(--rewrite-muted); }
 .question-actions button { display: inline-flex; align-items: center; gap: 4px; min-height: 44px; padding: 0 6px 0 0; border-radius: 5px; font-size: .81rem; font-weight: 550; cursor: pointer; }

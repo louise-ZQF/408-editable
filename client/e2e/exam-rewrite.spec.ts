@@ -125,6 +125,13 @@ test('演示与个人数据隔离，手机可用，支持编辑最近一轮和�
   await page.locator('input[type=file]').setInputFiles(file)
   await expect(page.getByText(/已合并备份中的 1 轮记录/)).toBeVisible()
   await expect(page.locator('.history-round')).toHaveCount(1)
+  await page.locator('.rewrite-tools > summary').click()
+  await page.getByRole('button', { name: '粘贴备份' }).click()
+  await page.getByRole('textbox', { name: '备份 JSON' }).fill('{"version":2,"rounds":[],"masteredChoices":[]}')
+  await page.getByRole('button', { name: '合并备份' }).click()
+  await expect(page.getByRole('dialog', { name: '粘贴备份' })).toBeHidden()
+  await expect(page.getByText(/已合并备份中的 0 轮记录/)).toBeVisible()
+  await expect(page.locator('.history-round')).toHaveCount(1)
 })
 
 

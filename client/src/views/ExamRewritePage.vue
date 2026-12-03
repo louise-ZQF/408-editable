@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { ArrowDown, ArrowLeft, CircleCheck, Download, List, MoreFilled, Plus, Upload } from '@element-plus/icons-vue'
+import { ArrowDown, ArrowLeft, CircleCheck, Document, Download, List, MoreFilled, Plus, Upload } from '@element-plus/icons-vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getExamManifest, getExamPaper } from '@/services/examRepository'
 import RewritePicker from '@/components/exam-rewrite/RewritePicker.vue'
@@ -30,6 +30,10 @@ const saveError = ref('')
 const demo = computed(() => route.query.demo === '1')
 const saving = ref(false)
 const importFile = ref<HTMLInputElement>()
+const backupDialog = ref<HTMLDialogElement>()
+const backupText = ref('')
+const backupError = ref('')
+const importingText = ref(false)
 const toolsMenu = ref<HTMLDetailsElement>()
 const activeSection = ref<'pending' | 'history' | 'topics'>('pending')
 const closedBook = ref(false)
@@ -278,18 +282,44 @@ async function restoreBackup(event: Event) {
   input.value = ''
   if (!file) return
   feedback.value = ''
-  let incoming: RewriteRecords
   try {
-    incoming = parseBackup(await file.text())
-  } catch {
-    feedback.value = '无法导入该文件，请选择从真题重刷导出的 JSON 备份。'
-    return
+    feedback.value = await mergeBackup(await file.text())
+  } catch (error) {
+    feedback.value = error instanceof Error && error.message.startsWith('备份写入失败')
+      ? error.message : '无法导入该文件，请选择从真题重刷导出的 JSON 备份。'
   }
+}
+
+async function mergeBackup(source: string) {
+  const incoming = parseBackup(source)
   try {
     records.value = await updateRecords((current) => mergeRecords(current, incoming))
-    feedback.value = `已合并备份中的 ${incoming.rounds.length} 轮记录。`
+    return `已合并备份中的 ${incoming.rounds.length} 轮记录。`
   } catch {
-    feedback.value = '备份写入失败，请检查浏览器存储空间后重试。'
+    throw new Error('备份写入失败，请检查浏览器存储空间后重试。')
+  }
+}
+
+function openBackupText() {
+  closeTools(true)
+  backupText.value = ''
+  backupError.value = ''
+  backupDialog.value?.showModal()
+}
+
+async function restoreBackupText() {
+  if (!backupText.value.trim() || importingText.value) return
+  importingText.value = true
+  backupError.value = ''
+  try {
+    feedback.value = await mergeBackup(backupText.value)
+    backupDialog.value?.close()
+    backupText.value = ''
+  } catch (error) {
+    backupError.value = error instanceof Error && error.message.startsWith('备份写入失败')
+      ? error.message : '请粘贴完整的真题重刷 JSON 备份。'
+  } finally {
+    importingText.value = false
   }
 }
 
@@ -299,7 +329,7 @@ function toggleHistorySolution(event: Event, key: string) {
 }
 
 function mistakeLabel(mistake: Mistake) {
-  return mistake.parts.length ? mistake.parts.map((part) => `第 ${part} 问`).join('、') : byNumber.value.get(mistake.number)?.exam.questionType === 'comprehensive' ? '整题未全对' : '答错'
+  return byNumber.value.get(mistake.number)?.exam.questionType === 'comprehensive' ? '有错点' : '答错'
 }
 </script>
 
@@ -326,6 +356,7 @@ function mistakeLabel(mistake: Mistake) {
             <div class="tools-panel">
               <button v-if="!demo" type="button" :disabled="!rounds.length || !!storageError" @click="exportBackup(); closeTools(true)"><Download aria-hidden="true" />导出备份</button>
               <button v-if="!demo" type="button" :disabled="!!storageError" @click="importFile?.click(); closeTools(true)"><Upload aria-hidden="true" />导入备份</button>
+              <button v-if="!demo" type="button" :disabled="!!storageError" @click="openBackupText"><Document aria-hidden="true" />粘贴备份</button>
               <button v-if="!demo && years.includes(sampleYear)" type="button" @click="toggleDemo(true); closeTools(true)"><List aria-hidden="true" />查看三刷示例</button>
               <RouterLink to="/"><ArrowLeft aria-hidden="true" />返回 408 教材首页</RouterLink>
             </div>
@@ -475,6 +506,17 @@ function mistakeLabel(mistake: Mistake) {
       :remaining="editor.remaining" :initial-scope="editor.initialScope" :editing="editor.editing"
       :saving="saving" :save-error="saveError" @save="saveRound" @close="editor = undefined"
     />
+    <dialog ref="backupDialog" class="backup-dialog" aria-labelledby="backup-dialog-title" @close="backupText = ''">
+      <form @submit.prevent="restoreBackupText">
+        <h2 id="backup-dialog-title">粘贴备份</h2>
+        <textarea v-model="backupText" rows="6" aria-label="备份 JSON" placeholder="粘贴从真题重刷导出的 JSON" @input="backupError = ''" />
+        <p v-if="backupError" class="notice error" role="alert">{{ backupError }}</p>
+        <div class="backup-actions">
+          <button type="button" class="text-button" :disabled="importingText" @click="backupDialog?.close()">取消</button>
+          <button type="submit" class="record-button" :disabled="importingText || !backupText.trim()">合并备份</button>
+        </div>
+      </form>
+    </dialog>
   </main>
 </template>
 
@@ -590,6 +632,11 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 .topic-locations button { min-height: 44px; padding: 0 9px; border: 1px solid var(--rewrite-line); border-radius: 7px; color: var(--rewrite-accent-dark); font-size: .84rem; cursor: pointer; }
 .topic-locations button:hover { background: var(--rewrite-surface); }
 .topic-count { padding-inline-start: 5px; color: var(--rewrite-muted); font-size: .76rem; }
+.backup-dialog { width: min(28rem, calc(100% - 24px)); margin: auto; padding: 18px; border: 1px solid var(--rewrite-line); border-radius: 10px; color: var(--rewrite-ink); background: white; }
+.backup-dialog::backdrop { background: #20322655; }
+.backup-dialog h2 { margin: 0 0 12px; font-size: 1rem; font-weight: 650; }
+.backup-dialog textarea { display: block; width: 100%; margin-bottom: 8px; padding: 8px; border: 1px solid var(--rewrite-line-strong); border-radius: 5px; resize: vertical; }
+.backup-actions { display: flex; justify-content: flex-end; gap: 14px; }
 @media (max-width: 800px) {
   .rewrite-page:has(.essay-jumps) { --rewrite-question-scroll-margin: 112px; }
   .nav-inner { flex-wrap: wrap; }

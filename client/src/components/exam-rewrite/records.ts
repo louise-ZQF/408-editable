@@ -1,7 +1,7 @@
 import type { Exam } from '@/types'
 import { containsExamExcerpt, normalizeExamExcerpt } from '@/components/exams-page/examTextHighlights'
 
-export type MistakeExcerpt = { part: number; text: string }
+export type MistakeExcerpt = { part: number; text: string; note?: string }
 export type MistakeSolution = { part: number; markdown: string; codeBasis?: string; figure?: string }
 export type MistakeTopic = { part: number; name: string }
 export type Mistake = {
@@ -129,7 +129,8 @@ export function buildReview(rounds: RewriteRound[], choiceNumbers: Set<number>, 
 export function mergeExcerpts(current: MistakeExcerpt[], incoming: MistakeExcerpt[]) {
   const unique = new Map<string, MistakeExcerpt>()
   for (const excerpt of [...current, ...incoming]) {
-    unique.set(`${excerpt.part}:${normalizeExamExcerpt(excerpt.text)}`, excerpt)
+    const key = `${excerpt.part}:${normalizeExamExcerpt(excerpt.text)}`
+    unique.set(key, { ...unique.get(key), ...excerpt })
   }
   if (unique.size > maxExcerpts) throw new Error(`每道大题最多标记 ${maxExcerpts} 段原文。`)
   return [...unique.values()]
@@ -203,6 +204,8 @@ export function parseMistakes(input: string, questions: ReviewQuestion[]): Mista
       const note = [mistake.note, entry].filter(Boolean).join('\n')
       if (note.length > noteLimit) throw new Error(`第 ${number} 题的错因超过 ${noteLimit} 字。`)
       mistake.note = note
+      const excerpts = mistake.excerpts?.filter((excerpt) => excerpt.part === part) ?? []
+      if (excerpts.length === 1) excerpts[0].note = text
       continue
     }
     if (kind === '错点') {
@@ -280,7 +283,8 @@ function isRound(value: unknown): value is RewriteRound {
       if (!Array.isArray(excerpts) || excerpts.length > maxExcerpts || !excerpts.every((excerpt: unknown) =>
         isObject(excerpt) && typeof excerpt.part === 'number' && (excerpt.part === 0 || parts.includes(excerpt.part)) &&
         typeof excerpt.text === 'string' && Boolean(normalizeExamExcerpt(excerpt.text)) &&
-        excerpt.text.length <= excerptLimit)) return false
+        excerpt.text.length <= excerptLimit && (excerpt.note === undefined ||
+          (typeof excerpt.note === 'string' && excerpt.note.length <= noteLimit)))) return false
       if (new Set(excerpts.map(({ part, text }) => `${part}:${normalizeExamExcerpt(text)}`)).size !== excerpts.length) return false
     }
     const { solutions, topics } = mistake
