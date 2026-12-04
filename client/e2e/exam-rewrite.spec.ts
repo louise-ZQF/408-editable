@@ -270,6 +270,39 @@ test('空白题不计入批改，代码讲解仅展示有原答依据的内容',
 })
 
 
+test('大题可标记掌握或移出，做题进度显示真实作答并可撤销', async ({ page }) => {
+  await page.goto('/#/exam-rewrite?year=2021')
+  await page.getByRole('button', { name: '记录第一刷' }).click()
+  await page.getByText('批量粘贴错题', { exact: true }).click()
+  await page.locator('#rewrite-batch').fill('大题：41(2)、44(2)\n未作答：42')
+  await page.getByRole('button', { name: '标记这些题' }).click()
+  await saveRound(page)
+
+  const pending = page.getByRole('region', { name: '待重刷' })
+  const question41 = pending.getByRole('article', { name: '第 41 题' })
+  const question44 = pending.getByRole('article', { name: '第 44 题' })
+  await expect(question41.getByText('已做 1 次 · 最近第 1 刷')).toBeVisible()
+  await page.getByRole('button', { name: '闭卷' }).click()
+  await question41.getByRole('button', { name: '掌握第 41 题' }).click()
+  await question44.getByRole('button', { name: '删除第 44 题' }).click()
+  await expect(question41).toHaveCount(0)
+  await expect(question44).toHaveCount(0)
+
+  await page.reload()
+  await page.getByRole('button', { name: '做题进度' }).click()
+  const progress = page.getByRole('region', { name: '做题进度' })
+  await expect(progress.getByRole('row', { name: /第 41 题/ })).toContainText('已掌握')
+  await expect(progress.getByRole('row', { name: /第 42 题/ })).toContainText('无作答记录')
+  const removed = progress.getByRole('row', { name: /第 44 题/ })
+  await expect(removed).toContainText('已做 1 次')
+  await expect(removed).toContainText('已移出')
+  await page.getByRole('button', { name: '撤销第 44 题的手动标记' }).click()
+  await expect(removed).toContainText('待重刷')
+  await page.getByRole('button', { name: /^待重刷/ }).click()
+  await expect(question44).toBeVisible()
+  await expect(question41).toHaveCount(0)
+})
+
 test('旧版已做对的选择题等待手动删除，历史仍保存，再次做错后重新出现', async ({ page }) => {
   await page.addInitScript(() => {
     if (localStorage.getItem('408-exam-rewrite-v1')) return

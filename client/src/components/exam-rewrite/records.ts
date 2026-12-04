@@ -26,8 +26,10 @@ export type RewriteRound = {
   mistakes: Mistake[]
   sourceUrl?: string
 }
-type ChoiceMastery = { year: number; number: number; at: string }
-export type RewriteRecords = { rounds: RewriteRound[]; masteredChoices: ChoiceMastery[] }
+export type ReviewDisposition = 'mastered' | 'removed' | 'pending'
+type QuestionDisposition = { year: number; number: number; at: string; state?: ReviewDisposition }
+// Older backups use this property exclusively for choice mastery and omit state.
+export type RewriteRecords = { rounds: RewriteRound[]; masteredChoices: QuestionDisposition[] }
 export type ReviewQuestion = {
   exam: Exam
   stem: string
@@ -77,10 +79,12 @@ export function reviewQuestion(exam: Exam): ReviewQuestion {
   return question
 }
 
-export function buildReview(rounds: RewriteRound[], choiceNumbers: Set<number>, masteredChoices: ChoiceMastery[]) {
+export function buildReview(rounds: RewriteRound[], choiceNumbers: Set<number>, dispositions: QuestionDisposition[]) {
   const latestWrong = new Set<number>()
   const byQuestion = new Map<number, QuestionMistakeAttempt[]>()
-  const masteredAt = new Map(masteredChoices.map(({ number, at }) => [number, Date.parse(at)]))
+  const dispositionByQuestion = new Map(dispositions.map((entry) => [entry.number, entry]))
+  const recordedAttempts = new Map<number, { count: number; roundNumber: number }>()
+  const completed = new Map<number, 'mastered' | 'removed'>()
   const wrongCounts = new Map<number, number>()
   const partCounts = new Map<string, number>()
   const excerptCounts = new Map<string, number>()
@@ -88,6 +92,7 @@ export function buildReview(rounds: RewriteRound[], choiceNumbers: Set<number>, 
     const wrong = new Set(round.mistakes.map(({ number }) => number))
     let fixed = 0
     for (const number of round.checked) {
+      recordedAttempts.set(number, { count: (recordedAttempts.get(number)?.count ?? 0) + 1, roundNumber: index + 1 })
       if (!wrong.has(number) && latestWrong.delete(number)) fixed++
     }
     const mistakes = round.mistakes.map((mistake) => {
@@ -120,14 +125,16 @@ export function buildReview(rounds: RewriteRound[], choiceNumbers: Set<number>, 
     const { mistake, date } = attempts[attempts.length - 1]
     const { number } = mistake
     const corrected = !latestWrong.has(number)
-    if (choiceNumbers.has(number)) {
-      if ((masteredAt.get(number) ?? -Infinity) >= Date.parse(date)) return []
-    } else if (corrected) {
+    const disposition = dispositionByQuestion.get(number)
+    const state = disposition?.state ?? 'mastered'
+    if (disposition && state !== 'pending' && Date.parse(disposition.at) >= Date.parse(date)) {
+      completed.set(number, state)
       return []
     }
+    if (!choiceNumbers.has(number) && corrected) return []
     return [{ ...mistake, corrected }]
   })
-  return { pending: pending.sort((a, b) => a.number - b.number), history, byQuestion }
+  return { pending: pending.sort((a, b) => a.number - b.number), history, byQuestion, attempts: recordedAttempts, completed }
 }
 
 export function mergeExcerpts(current: MistakeExcerpt[], incoming: MistakeExcerpt[]) {
@@ -335,10 +342,11 @@ function isRound(value: unknown): value is RewriteRound {
   })
 }
 
-function isChoiceMastery(value: unknown): value is ChoiceMastery {
+function isQuestionDisposition(value: unknown): value is QuestionDisposition {
   return isObject(value) && typeof value.year === 'number' && Number.isInteger(value.year) &&
     value.year >= 2009 && value.year <= 9999 && typeof value.number === 'number' &&
-    Number.isInteger(value.number) && value.number > 0 && value.number <= 999 && isDate(value.at)
+      Number.isInteger(value.number) && value.number > 0 && value.number <= 999 && isDate(value.at) &&
+      (value.state === undefined || value.state === 'mastered' || value.state === 'removed' || value.state === 'pending')
 }
 
 export function parseBackup(source: string): RewriteRecords {
@@ -348,8 +356,8 @@ export function parseBackup(source: string): RewriteRecords {
     throw new Error('备份格式有误。请选择从真题重刷导出的 JSON 文件。')
   }
   const masteredChoices: unknown = data.version === 1 ? [] : data.masteredChoices
-  if (!Array.isArray(masteredChoices) || !masteredChoices.every(isChoiceMastery)) {
-    throw new Error('备份中的选择题掌握记录格式有误。')
+  if (!Array.isArray(masteredChoices) || !masteredChoices.every(isQuestionDisposition)) {
+    throw new Error('备份中的题目进度记录格式有误。')
   }
   return mergeRecords({ rounds: [], masteredChoices: [] }, { rounds: data.rounds, masteredChoices })
 }
@@ -360,7 +368,7 @@ export function mergeRecords(current: RewriteRecords, incoming: RewriteRecords):
     const saved = byId.get(round.id)
     if (!saved || Date.parse(round.updatedAt) > Date.parse(saved.updatedAt)) byId.set(round.id, round)
   }
-  const mastery = new Map<string, ChoiceMastery>()
+  const mastery = new Map<string, QuestionDisposition>()
   for (const entry of [...current.masteredChoices, ...incoming.masteredChoices]) {
     const key = `${entry.year}.${entry.number}`
     const saved = mastery.get(key)

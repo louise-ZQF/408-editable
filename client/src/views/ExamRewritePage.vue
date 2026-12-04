@@ -12,7 +12,7 @@ import { buildMistakeIndex, type MistakeLocation } from '@/components/exam-rewri
 import {
   buildReview, gradingSource, loadRecords, mergeRecords, mistakeTone, parseBackup, recordTimestamp, reviewQuestion,
   sampleMasteredChoices, sampleRounds, sampleYear, serializeRecords, storageKey, updateRecords,
-  type Mistake, type ReviewQuestion, type RewriteRecords, type RewriteRound, type RoundScope,
+  type Mistake, type ReviewDisposition, type ReviewQuestion, type RewriteRecords, type RewriteRound, type RoundScope,
 } from '@/components/exam-rewrite/records'
 
 const router = useRouter()
@@ -22,7 +22,7 @@ const years = ref<number[]>([])
 const questions = ref<ReviewQuestion[]>([])
 const records = ref<RewriteRecords>({ rounds: [], masteredChoices: [] })
 const rounds = computed(() => records.value.rounds)
-const removingChoices = ref(new Set<number>())
+const changingQuestions = ref(new Set<number>())
 const openedSolutions = ref(new Set<string>())
 const loading = ref(true)
 const loadError = ref('')
@@ -40,7 +40,7 @@ const toolsMenu = ref<HTMLDetailsElement>()
 const nav = ref<HTMLElement>()
 const navHeight = ref(0)
 let navObserver: ResizeObserver | undefined
-const activeSection = ref<'pending' | 'history' | 'topics'>('pending')
+const activeSection = ref<'pending' | 'history' | 'progress' | 'topics'>('pending')
 const closedBook = ref(false)
 const topicSearch = ref('')
 const targetLocation = ref<MistakeLocation>()
@@ -63,8 +63,8 @@ const year = computed(() => demo.value && years.value.includes(sampleYear) ? sam
 const yearRounds = computed(() => demo.value ? sampleRounds : rounds.value.filter((round) => round.year === year.value))
 const byNumber = computed(() => new Map(questions.value.map((question) => [question.exam.number, question])))
 const choiceNumbers = computed(() => new Set(questions.value.filter(({ exam }) => exam.questionType === 'choice').map(({ exam }) => exam.number)))
-const masteredChoices = computed(() => demo.value ? sampleMasteredChoices : records.value.masteredChoices.filter((entry) => entry.year === year.value))
-const review = computed(() => buildReview(yearRounds.value, choiceNumbers.value, masteredChoices.value))
+const dispositions = computed(() => demo.value ? sampleMasteredChoices : records.value.masteredChoices.filter((entry) => entry.year === year.value))
+const review = computed(() => buildReview(yearRounds.value, choiceNumbers.value, dispositions.value))
 const history = computed(() => [...review.value.history].reverse())
 const mistakeIndex = computed(() => buildMistakeIndex(rounds.value))
 const visibleTopics = computed(() => {
@@ -75,11 +75,21 @@ const remainingChoices = computed(() => review.value.pending.filter(({ number })
 const remainingEssays = computed(() => review.value.pending.filter(({ number }) => byNumber.value.get(number)?.exam.questionType !== 'choice'))
 const choiceJumpNumbers = computed(() => remainingChoices.value.map(({ number }) => number))
 const ready = computed(() => !loading.value && !loadError.value && questions.value.length > 0)
-const masteredCount = computed(() => {
-  const checked = new Set(yearRounds.value.flatMap((round) => round.checked))
-  const remaining = new Set(review.value.pending.map(({ number }) => number))
-  return questions.value.filter(({ exam }) => checked.has(exam.number) && !remaining.has(exam.number)).length
+const progressLabels = {
+  mastered: '已掌握', removed: '已移出', corrected: '已做对 · 待确认', pending: '待重刷', unrecorded: '无作答记录',
+}
+const questionProgress = computed(() => {
+  const remaining = new Map(review.value.pending.map((mistake) => [mistake.number, mistake]))
+  return questions.value.map(({ exam: { number } }) => {
+    const attempt = review.value.attempts.get(number)
+    const manual = review.value.completed.get(number)
+    const pending = remaining.get(number)
+    const status: keyof typeof progressLabels = manual ??
+      (pending ? (pending.corrected ? 'corrected' : 'pending') : (attempt ? 'mastered' : 'unrecorded'))
+    return { number, attempt, manual, status }
+  })
 })
+const masteredCount = computed(() => questionProgress.value.filter(({ status }) => status === 'mastered').length)
 const allCorrect = computed(() => ready.value && masteredCount.value === questions.value.length && review.value.pending.length === 0)
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' })
 
@@ -259,26 +269,30 @@ async function saveRound(scope: RoundScope, checked: number[], mistakes: Mistake
   }
 }
 
-async function masterChoice(number: number) {
+async function changeQuestionState(number: number, state: ReviewDisposition) {
   const currentYear = year.value
-  const lastWrongAt = review.value.byQuestion.get(number)?.at(-1)?.date
-  if (demo.value || !currentYear || !lastWrongAt || !choiceNumbers.value.has(number) || removingChoices.value.has(number)) return
-  removingChoices.value.add(number)
+  const lastAttempt = yearRounds.value.filter((round) => round.checked.includes(number)).at(-1)
+  const previous = dispositions.value.find((entry) => entry.number === number)
+  if (demo.value || storageError.value || !currentYear || !lastAttempt || changingQuestions.value.has(number)) return
+  changingQuestions.value.add(number)
   try {
     records.value = await updateRecords((current) => {
-      const latestWrong = current.rounds.filter((round) => round.year === currentYear &&
-        round.mistakes.some((mistake) => mistake.number === number)).at(-1)
-      if (latestWrong?.date !== lastWrongAt) throw new Error('这题的记录已更新，请再确认后删除。')
+      const latest = current.rounds.filter((round) => round.year === currentYear && round.checked.includes(number)).at(-1)
+      const currentAction = current.masteredChoices.find((entry) => entry.year === currentYear && entry.number === number)
+      if (latest?.id !== lastAttempt.id || latest.updatedAt !== lastAttempt.updatedAt || currentAction?.at !== previous?.at) {
+        throw new Error('这题的记录已更新，请确认当前状态后再操作。')
+      }
       return mergeRecords(current, {
         rounds: [],
-        masteredChoices: [{ year: currentYear, number, at: recordTimestamp(current, currentYear) }],
+        masteredChoices: [{ year: currentYear, number, at: recordTimestamp(current, currentYear), state }],
       })
     })
-    feedback.value = `第 ${number} 题已学会，历次错因保存在刷题记录里。`
+    const result = state === 'pending' ? '已撤销手动标记' : state === 'mastered' ? '已掌握' : '已移出待重刷'
+    feedback.value = `第 ${number} 题${result}。`
   } catch (error) {
-    feedback.value = error instanceof Error && error.message.startsWith('这题') ? error.message : '掌握状态保存失败，请重试。'
+    feedback.value = error instanceof Error && error.message.startsWith('这题') ? error.message : '题目状态保存失败，请重试。'
   } finally {
-    removingChoices.value.delete(number)
+    changingQuestions.value.delete(number)
   }
 }
 
@@ -403,6 +417,9 @@ function mistakeLabel(mistake: Mistake) {
         <button type="button" :aria-pressed="activeSection === 'history'" aria-controls="rewrite-history" @click="activeSection = 'history'">
           刷题记录<span v-if="history.length">{{ history.length }}</span>
         </button>
+        <button v-if="ready" type="button" :aria-pressed="activeSection === 'progress'" aria-controls="rewrite-progress" @click="activeSection = 'progress'">
+          做题进度
+        </button>
         <button v-if="!demo" type="button" :aria-pressed="activeSection === 'topics'" aria-controls="rewrite-topics" @click="activeSection = 'topics'">错点索引</button>
         <button
           v-if="ready && activeSection === 'pending' && review.pending.length" type="button" class="closed-book-toggle"
@@ -435,15 +452,18 @@ function mistakeLabel(mistake: Mistake) {
             <h3>选择题 <span>{{ remainingChoices.length }} 道</span></h3>
             <RewriteQuestionCard
               v-for="mistake in remainingChoices" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)"
-              :attempts="review.byQuestion.get(mistake.number) ?? []" :can-master="!demo && !storageError"
-              :mastering="removingChoices.has(mistake.number)" :closed-book="closedBook" @master="masterChoice(mistake.number)"
+              :attempts="review.byQuestion.get(mistake.number) ?? []" :progress="review.attempts.get(mistake.number)"
+              choice :can-manage="!demo && !storageError" :changing="changingQuestions.has(mistake.number)"
+              :closed-book="closedBook" @remove="changeQuestionState(mistake.number, 'mastered')"
             />
           </div>
           <div v-if="remainingEssays.length" class="question-group">
             <h3>大题 <span>{{ remainingEssays.length }} 道</span></h3>
             <RewriteQuestionCard
               v-for="mistake in remainingEssays" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)"
-              :attempts="review.byQuestion.get(mistake.number) ?? []" :closed-book="closedBook"
+              :attempts="review.byQuestion.get(mistake.number) ?? []" :progress="review.attempts.get(mistake.number)"
+              :can-manage="!demo && !storageError" :changing="changingQuestions.has(mistake.number)" :closed-book="closedBook"
+              @master="changeQuestionState(mistake.number, 'mastered')" @remove="changeQuestionState(mistake.number, 'removed')"
             />
           </div>
         </template>
@@ -494,6 +514,26 @@ function mistakeLabel(mistake: Mistake) {
             </div>
           </details>
         </div>
+      </section>
+
+      <section v-if="ready" v-show="activeSection === 'progress'" id="rewrite-progress" aria-labelledby="progress-heading">
+        <h2 id="progress-heading" class="sr-only">做题进度</h2>
+        <table class="question-progress">
+          <thead><tr><th scope="col">题号</th><th scope="col">作答记录</th><th scope="col">状态</th><th scope="col"><span class="sr-only">操作</span></th></tr></thead>
+          <tbody>
+            <tr v-for="entry in questionProgress" :key="entry.number">
+              <th scope="row">第 {{ entry.number }} 题</th>
+              <td v-if="entry.attempt">已做 {{ entry.attempt.count }} 次 <small>最近第 {{ entry.attempt.roundNumber }} 刷</small></td>
+              <td v-else>—</td>
+              <td :data-state="entry.status">{{ progressLabels[entry.status] }}</td>
+              <td>
+                <button v-if="entry.manual && !demo && !storageError" type="button" class="text-button"
+                  :aria-label="`撤销第 ${entry.number} 题的手动标记`" :disabled="changingQuestions.has(entry.number)"
+                  @click="changeQuestionState(entry.number, 'pending')">撤销</button>
+              </td>
+            </tr>
+          </tbody>
+        </table>
       </section>
 
       <section v-if="!demo" v-show="activeSection === 'topics'" id="rewrite-topics" aria-labelledby="topics-heading">
@@ -644,6 +684,13 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
 .history-errors p { margin: 3px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .text-button { display: inline-flex; align-items: center; min-height: 44px; color: var(--rewrite-accent-dark); font-size: .85rem; font-weight: 650; }
 .text-button:hover:enabled { text-decoration: underline; text-underline-offset: 3px; }
+.question-progress { width: 100%; border-collapse: collapse; text-align: left; font-size: .9rem; }
+.question-progress th, .question-progress td { height: 48px; padding: 4px 8px; border-bottom: 1px solid var(--rewrite-line); }
+.question-progress th { font-weight: 600; }
+.question-progress thead, .question-progress small, .question-progress [data-state="removed"], .question-progress [data-state="unrecorded"] { color: var(--rewrite-muted); }
+.question-progress small { display: block; font-size: .76rem; }
+.question-progress [data-state="mastered"] { color: var(--rewrite-accent-dark); }
+.question-progress td:last-child { width: 1%; white-space: nowrap; }
 .grading-link { margin-inline-end: 16px; text-decoration: underline; text-underline-offset: 3px; }
 .topic-search { width: min(100%, 20rem); min-height: 44px; margin-bottom: 12px; padding-inline: 10px; border: 1px solid var(--rewrite-line-strong); border-radius: 7px; }
 .topic-row { border-bottom: 1px solid var(--rewrite-line); }
@@ -674,6 +721,6 @@ progress::-moz-progress-bar { background: var(--rewrite-accent-dark); }
   .record-button { gap: 4px; padding-inline: 5px; font-size: .8rem; }
   .record-button svg { width: 15px; height: 15px; }
   .rewrite-shell { width: calc(100% - 24px); padding-top: 16px; }
-  .paper-switch { margin-bottom: 12px; }
+  .paper-switch { gap: clamp(6px, 2.5vw, 19px); margin-bottom: 12px; }
 }
 </style>

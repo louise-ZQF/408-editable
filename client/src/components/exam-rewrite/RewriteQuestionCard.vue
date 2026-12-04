@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
-import { Delete, Document, View } from '@element-plus/icons-vue'
+import { CircleCheck, Delete, Document, View } from '@element-plus/icons-vue'
 import { normalizeExamExcerpt, type ExamTextHighlight } from '@/components/exams-page/examTextHighlights'
 import ExamMarkdown from '@/components/exams-page/ExamMarkdown.vue'
 import { mistakeTone, type QuestionMistakeAttempt, type ReviewMistake, type ReviewQuestion } from './records'
@@ -10,11 +10,13 @@ const props = defineProps<{
   mistake: ReviewMistake & { corrected: boolean }
   question?: ReviewQuestion
   attempts: QuestionMistakeAttempt[]
-  canMaster?: boolean
-  mastering?: boolean
+  progress?: { count: number; roundNumber: number }
+  choice?: boolean
+  canManage?: boolean
+  changing?: boolean
   closedBook?: boolean
 }>()
-const emit = defineEmits<{ master: [] }>()
+const emit = defineEmits<{ master: []; remove: [] }>()
 
 const openPanel = ref<'note' | 'answer'>()
 const excerptFilter = ref<{ part: number; text?: string }>()
@@ -108,28 +110,37 @@ async function openStemNote(event: MouseEvent | KeyboardEvent) {
       </template>
       <p v-else>题库目前没有这道题的题干，原有错题记录仍可查看。</p>
     </div>
-    <div v-if="!closedBook" class="question-actions">
+    <div v-if="progress || canManage || !closedBook" class="question-actions">
+      <template v-if="!closedBook">
+        <button
+          v-if="attempts.length" type="button" :aria-expanded="openPanel === 'note'"
+          :aria-controls="`rewrite-note-${mistake.number}`" @click="toggleNotes"
+        ><Document aria-hidden="true" />错因</button>
+        <button
+          v-if="question" type="button" :aria-expanded="openPanel === 'answer'"
+          :aria-controls="`rewrite-answer-${mistake.number}`"
+          @click="openPanel = openPanel === 'answer' ? undefined : 'answer'"
+        ><View aria-hidden="true" />错题讲解</button>
+      </template>
       <button
-        v-if="attempts.length" type="button" :aria-expanded="openPanel === 'note'"
-        :aria-controls="`rewrite-note-${mistake.number}`"
-        @click="toggleNotes"
-      ><Document aria-hidden="true" />错因</button>
+        v-if="canManage && !choice" type="button" class="master-question" :disabled="changing"
+        :aria-label="`掌握第 ${mistake.number} 题`" @click="emit('master')"
+      ><CircleCheck aria-hidden="true" />掌握</button>
       <button
-        v-if="question" type="button" :aria-expanded="openPanel === 'answer'"
-        :aria-controls="`rewrite-answer-${mistake.number}`"
-        @click="openPanel = openPanel === 'answer' ? undefined : 'answer'"
-      ><View aria-hidden="true" />错题讲解</button>
-      <button
-        v-if="canMaster" type="button" class="master-choice" :disabled="mastering"
-        :aria-label="`删除第 ${mistake.number} 题`" title="标记为学会，移出待重刷" @click="emit('master')"
+        v-if="canManage" type="button" class="remove-question" :disabled="changing"
+        :aria-label="`删除第 ${mistake.number} 题`"
+        :title="choice ? '标记为学会，移出待重刷' : '移出待重刷，保留刷题记录'" @click="emit('remove')"
       ><Delete aria-hidden="true" />删除</button>
-      <div v-if="mistake.parts.length" class="parts-preview">
-        <span v-for="part in mistake.parts" :key="part" :data-rewrite-tone="mistakeTone(mistake.partTimes[part])">
-          第 {{ part }} 问 · 错 {{ mistake.partTimes[part] }} 次
-        </span>
-      </div>
-      <span v-if="mistake.corrected" class="question-mark pending-mastery">已做对 · 待确认</span>
-      <span v-else class="question-mark" :data-rewrite-tone="mistakeTone(mistake.times)">错 {{ mistake.times }} 次</span>
+      <span v-if="progress" class="question-progress-label">已做 {{ progress.count }} 次 · 最近第 {{ progress.roundNumber }} 刷</span>
+      <template v-if="!closedBook">
+        <div v-if="mistake.parts.length" class="parts-preview">
+          <span v-for="part in mistake.parts" :key="part" :data-rewrite-tone="mistakeTone(mistake.partTimes[part])">
+            第 {{ part }} 问 · 错 {{ mistake.partTimes[part] }} 次
+          </span>
+        </div>
+        <span v-if="mistake.corrected" class="question-mark pending-mastery">已做对 · 待确认</span>
+        <span v-else class="question-mark" :data-rewrite-tone="mistakeTone(mistake.times)">错 {{ mistake.times }} 次</span>
+      </template>
     </div>
     <ol v-if="!closedBook && openPanel === 'note'" :id="`rewrite-note-${mistake.number}`" ref="notes" class="question-note" aria-label="错因记录" tabindex="-1">
       <li v-for="attempt in displayedAttempts" :key="attempt.roundNumber">
@@ -225,7 +236,9 @@ async function openStemNote(event: MouseEvent | KeyboardEvent) {
 .excerpt-solution { margin-top: 4px; }
 .excerpt-solution summary { width: fit-content; padding-block: 9px; color: var(--rewrite-accent-dark); cursor: pointer; }
 .pending-mastery { color: var(--rewrite-muted); }
-.question-actions .master-choice:hover { color: #a52238; }
+.master-question { color: var(--rewrite-accent-dark); }
+.question-actions .remove-question:hover { color: #a52238; }
+.question-progress-label { font-size: .78rem; line-height: 1.5; }
 .master-choice:disabled { opacity: .5; cursor: default; }
 @media (max-width: 600px) {
   .question-card { grid-template-columns: 1.65rem minmax(0, 1fr); scroll-margin-top: var(--rewrite-question-scroll-margin, 70px); padding-top: 11px; }
