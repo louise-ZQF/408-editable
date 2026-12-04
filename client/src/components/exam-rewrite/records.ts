@@ -41,10 +41,12 @@ export type ReviewMistake = Mistake & {
   markedExcerpts: Array<MistakeExcerpt & { times: number }>
 }
 
-export type QuestionMistakeAttempt = { roundNumber: number; date: string; mistake: ReviewMistake; sourceUrl?: string }
+export type QuestionMistakeAttempt = { roundId: string; roundNumber: number; date: string; mistake: ReviewMistake; sourceUrl?: string }
+export type MistakeNoteTarget = { part: number; text?: string }
+export type SaveMistakeNote = (roundId: string, number: number, target: MistakeNoteTarget, previous: string, text: string) => Promise<void>
 
 export const storageKey = '408-exam-rewrite-v1'
-export const noteLimit = 800
+export const noteLimit = 10_000
 export const excerptLimit = 240
 const maxExcerpts = 12
 const solutionLimit = 5000
@@ -115,7 +117,7 @@ export function buildReview(rounds: RewriteRound[], choiceNumbers: Set<number>, 
       const tagged = { ...mistake, times, partTimes, markedExcerpts }
       latestWrong.add(number)
       const attempts = byQuestion.get(number) ?? []
-      attempts.push({ roundNumber: index + 1, date: round.date, mistake: tagged, sourceUrl: gradingSource(round.sourceUrl) })
+      attempts.push({ roundId: round.id, roundNumber: index + 1, date: round.date, mistake: tagged, sourceUrl: gradingSource(round.sourceUrl) })
       byQuestion.set(number, attempts)
       return tagged
     })
@@ -135,6 +137,27 @@ export function buildReview(rounds: RewriteRound[], choiceNumbers: Set<number>, 
     return [{ ...mistake, corrected }]
   })
   return { pending: pending.sort((a, b) => a.number - b.number), history, byQuestion, attempts: recordedAttempts, completed }
+}
+
+export function mistakeNote(mistake: Mistake, target: MistakeNoteTarget): string | undefined {
+  if (target.text !== undefined) {
+    const excerpt = mistake.excerpts?.find(({ part, text }) => part === target.part && text === target.text)
+    return excerpt ? excerpt.note ?? '' : undefined
+  }
+  if (target.part === 0) return mistake.note
+  if (mistake.parts.includes(target.part)) return mistake.partNotes?.find(({ part }) => part === target.part)?.text ?? ''
+}
+
+export function updateMistakeNote(mistake: Mistake, target: MistakeNoteTarget, note: string): Mistake {
+  if (target.text !== undefined) {
+    const excerpts = mistake.excerpts?.map((entry) => entry.part === target.part && entry.text === target.text
+      ? { ...entry, note: note || undefined } : entry)
+    return { ...mistake, excerpts }
+  }
+  if (target.part === 0) return { ...mistake, note }
+  const partNotes = (mistake.partNotes ?? []).filter(({ part }) => part !== target.part)
+  if (note) partNotes.push({ part: target.part, text: note })
+  return { ...mistake, partNotes: partNotes.sort((a, b) => a.part - b.part) }
 }
 
 export function mergeExcerpts(current: MistakeExcerpt[], incoming: MistakeExcerpt[]) {

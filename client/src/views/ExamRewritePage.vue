@@ -5,14 +5,16 @@ import { useRoute, useRouter } from 'vue-router'
 import { lastKnowledgeLocation } from '@/router'
 import { getExamManifest, getExamPaper } from '@/services/examRepository'
 import RewritePicker from '@/components/exam-rewrite/RewritePicker.vue'
+import RewriteNoteEditor from '@/components/exam-rewrite/RewriteNoteEditor.vue'
+import RewriteNoteText from '@/components/exam-rewrite/RewriteNoteText.vue'
 import RewriteQuestionCard from '@/components/exam-rewrite/RewriteQuestionCard.vue'
 import RewriteRoundDialog from '@/components/exam-rewrite/RewriteRoundDialog.vue'
 import RewriteSolutionPanel from '@/components/exam-rewrite/RewriteSolutionPanel.vue'
 import { buildMistakeIndex, type MistakeLocation } from '@/components/exam-rewrite/mistakeIndex'
 import {
-  buildReview, gradingSource, loadRecords, mergeRecords, mistakeTone, parseBackup, recordTimestamp, reviewQuestion,
-  sampleMasteredChoices, sampleRounds, sampleYear, serializeRecords, storageKey, updateRecords,
-  type Mistake, type ReviewDisposition, type ReviewQuestion, type RewriteRecords, type RewriteRound, type RoundScope,
+  buildReview, gradingSource, loadRecords, mergeRecords, mistakeNote, mistakeTone, noteLimit, parseBackup, recordTimestamp, reviewQuestion,
+  sampleMasteredChoices, sampleRounds, sampleYear, serializeRecords, storageKey, updateMistakeNote, updateRecords,
+  type Mistake, type ReviewDisposition, type ReviewQuestion, type RewriteRecords, type RewriteRound, type RoundScope, type SaveMistakeNote,
 } from '@/components/exam-rewrite/records'
 
 const router = useRouter()
@@ -269,6 +271,32 @@ async function saveRound(scope: RoundScope, checked: number[], mistakes: Mistake
   }
 }
 
+const saveMistakeNote: SaveMistakeNote = async (roundId, number, target, previous, draft) => {
+  if (demo.value || storageError.value) throw new Error('当前无法写入刷题记录。')
+  const text = draft.trim()
+  if (text.length > noteLimit) throw new Error(`错因最多 ${noteLimit.toLocaleString('zh-CN')} 字。`)
+  records.value = await updateRecords((current) => {
+    const round = current.rounds.find(({ id }) => id === roundId)
+    const mistake = round?.mistakes.find((entry) => entry.number === number)
+    if (!round || !mistake || mistakeNote(mistake, target) !== previous) {
+      throw new Error('这条错因有了更新。请先复制本次修改，再重新打开这条记录。')
+    }
+    const updatedAt = new Date(Math.max(Date.now(), Date.parse(round.updatedAt) + 1)).toISOString()
+    return mergeRecords(current, {
+      rounds: [{
+        ...round,
+        updatedAt,
+        mistakes: round.mistakes.map((entry) => entry.number === number ? updateMistakeNote(entry, target, text) : entry),
+      }],
+      masteredChoices: [],
+    })
+  }).catch((error: unknown) => {
+    if (error instanceof Error && error.message.startsWith('这条错因')) throw error
+    throw new Error('错因保存失败。请检查浏览器存储空间后重试。')
+  })
+  feedback.value = `第 ${number} 题错因已保存。`
+}
+
 async function changeQuestionState(number: number, state: ReviewDisposition) {
   const currentYear = year.value
   const lastAttempt = yearRounds.value.filter((round) => round.checked.includes(number)).at(-1)
@@ -454,6 +482,7 @@ function mistakeLabel(mistake: Mistake) {
               v-for="mistake in remainingChoices" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)"
               :attempts="review.byQuestion.get(mistake.number) ?? []" :progress="review.attempts.get(mistake.number)"
               choice :can-manage="!demo && !storageError" :changing="changingQuestions.has(mistake.number)"
+              :save-note="!demo && !storageError ? saveMistakeNote : undefined"
               :closed-book="closedBook" @remove="changeQuestionState(mistake.number, 'mastered')"
             />
           </div>
@@ -463,6 +492,7 @@ function mistakeLabel(mistake: Mistake) {
               v-for="mistake in remainingEssays" :key="mistake.number" :mistake="mistake" :question="byNumber.get(mistake.number)"
               :attempts="review.byQuestion.get(mistake.number) ?? []" :progress="review.attempts.get(mistake.number)"
               :can-manage="!demo && !storageError" :changing="changingQuestions.has(mistake.number)" :closed-book="closedBook"
+              :save-note="!demo && !storageError ? saveMistakeNote : undefined"
               @master="changeQuestionState(mistake.number, 'mastered')" @remove="changeQuestionState(mistake.number, 'removed')"
             />
           </div>
@@ -489,13 +519,19 @@ function mistakeLabel(mistake: Mistake) {
                     </template>
                     <span v-else class="mark" :data-rewrite-tone="mistakeTone(mistake.times)">{{ mistakeLabel(mistake) }} · 错 {{ mistake.times }} 次</span>
                   </div>
-                  <p v-for="excerpt in mistake.markedExcerpts" :key="`${excerpt.part}:${excerpt.text}`" class="history-excerpt">
-                    {{ excerpt.part ? `第 ${excerpt.part} 问原文` : '题干原文' }}
-                    <mark :data-rewrite-tone="mistakeTone(excerpt.times)">「{{ excerpt.text }}」</mark>
-                    · 错 {{ excerpt.times }} 次
-                  </p>
-                  <p v-if="mistake.note">{{ mistake.note }}</p>
-                  <p v-for="entry in mistake.partNotes" :key="entry.part"><b>第 {{ entry.part }} 问</b> {{ entry.text }}</p>
+                  <div v-for="excerpt in mistake.markedExcerpts" :key="`${excerpt.part}:${excerpt.text}`">
+                    <p class="history-excerpt">
+                      {{ excerpt.part ? `第 ${excerpt.part} 问原文` : '题干原文' }}
+                      <mark :data-rewrite-tone="mistakeTone(excerpt.times)">「{{ excerpt.text }}」</mark>
+                      · 错 {{ excerpt.times }} 次
+                    </p>
+                    <RewriteNoteText v-if="excerpt.note" :source="excerpt.note" />
+                  </div>
+                  <RewriteNoteText v-if="mistake.note" :source="mistake.note" />
+                  <div v-for="entry in mistake.partNotes" :key="entry.part"><b>第 {{ entry.part }} 问</b> <RewriteNoteText :source="entry.text" /></div>
+                  <RewriteNoteEditor
+                    v-if="!demo && !storageError" :mistake="mistake" :round-id="item.round.id" :round-number="item.number" :save-note="saveMistakeNote"
+                  />
                   <details
                     v-if="byNumber.has(mistake.number)" class="history-solution"
                     @toggle="toggleHistorySolution($event, `${item.round.id}:${mistake.number}`)"

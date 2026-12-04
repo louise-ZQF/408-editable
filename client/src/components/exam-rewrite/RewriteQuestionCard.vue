@@ -4,6 +4,9 @@ import { CircleCheck, Delete, Document, View } from '@element-plus/icons-vue'
 import { normalizeExamExcerpt, type ExamTextHighlight } from '@/components/exams-page/examTextHighlights'
 import ExamMarkdown from '@/components/exams-page/ExamMarkdown.vue'
 import { mistakeTone, type QuestionMistakeAttempt, type ReviewMistake, type ReviewQuestion } from './records'
+import type { SaveMistakeNote } from './records'
+import RewriteNoteEditor from './RewriteNoteEditor.vue'
+import RewriteNoteText from './RewriteNoteText.vue'
 import RewriteSolutionPanel from './RewriteSolutionPanel.vue'
 
 const props = defineProps<{
@@ -14,6 +17,7 @@ const props = defineProps<{
   choice?: boolean
   canManage?: boolean
   changing?: boolean
+  saveNote?: SaveMistakeNote
   closedBook?: boolean
 }>()
 const emit = defineEmits<{ master: []; remove: [] }>()
@@ -143,19 +147,26 @@ async function openStemNote(event: MouseEvent | KeyboardEvent) {
       </template>
     </div>
     <ol v-if="!closedBook && openPanel === 'note'" :id="`rewrite-note-${mistake.number}`" ref="notes" class="question-note" aria-label="错因记录" tabindex="-1">
-      <li v-for="attempt in displayedAttempts" :key="attempt.roundNumber">
+      <li v-for="attempt in displayedAttempts" :key="attempt.roundId">
         <header>
           <strong>第 {{ attempt.roundNumber }} 刷</strong>
           <span v-if="excerptFilter?.part">第 {{ excerptFilter.part }} 问</span>
           <span v-else-if="attempt.mistake.parts.length">{{ attempt.mistake.parts.map((part) => `第 ${part} 问`).join('、') }}</span>
           <a v-if="attempt.sourceUrl" :href="attempt.sourceUrl" target="_blank" rel="noopener noreferrer" class="grading-source">原批改</a>
         </header>
-        <p v-for="excerpt in attempt.excerpts" :key="`${excerpt.part}:${excerpt.text}`">
-          <mark :data-rewrite-tone="mistakeTone(excerpt.times)">「{{ excerpt.text }}」</mark>
-        </p>
-        <p v-if="attempt.note">{{ attempt.note }}</p>
-        <p v-for="entry in attempt.partNotes" :key="entry.part"><b>第 {{ entry.part }} 问</b> {{ entry.text }}</p>
+        <div v-for="excerpt in attempt.excerpts" :key="`${excerpt.part}:${excerpt.text}`">
+          <p><mark :data-rewrite-tone="mistakeTone(excerpt.times)">「{{ excerpt.text }}」</mark></p>
+          <RewriteNoteText v-if="excerpt.note && !excerptFilter?.text" :source="excerpt.note" />
+        </div>
+        <RewriteNoteText v-if="attempt.note" :source="attempt.note" />
+        <div v-for="entry in attempt.partNotes" :key="entry.part"><b>第 {{ entry.part }} 问</b> <RewriteNoteText :source="entry.text" /></div>
         <p v-if="!attempt.note && !attempt.excerpts.length && !attempt.partNotes?.length" class="note-empty">这次未写错因</p>
+        <RewriteNoteEditor
+          v-if="saveNote" :key="excerptFilter ? `${excerptFilter.part}:${excerptFilter.text ?? ''}` : 'question'"
+          :mistake="attempt.mistake" :round-id="attempt.roundId" :round-number="attempt.roundNumber"
+          :initial-target="excerptFilter && { part: excerptFilter.part, text: attempt.excerpts[0]?.text }"
+          :save-note="saveNote"
+        />
         <details v-if="excerptFilter && question" class="excerpt-solution">
           <summary>这处的讲解</summary>
           <RewriteSolutionPanel v-if="question" :question="question" :mistake="attempt.mistake" :part="excerptFilter.part" />

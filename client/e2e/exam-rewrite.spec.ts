@@ -270,6 +270,51 @@ test('空白题不计入批改，代码讲解仅展示有原答依据的内容',
 })
 
 
+test('从 GPT 粘贴并修改某一刷的原文错因，保留其他刷次', async ({ page }) => {
+  await page.setViewportSize({ width: 375, height: 812 })
+  await page.goto('/#/exam-rewrite?year=2021')
+  for (const round of [1, 2]) {
+    await page.getByRole('button', { name: round === 1 ? '记录第一刷' : '记录第 2 刷' }).click()
+    await page.getByText('批量粘贴错题', { exact: true }).click()
+    await page.locator('#rewrite-batch').fill(`原文：44(2)「哪几位是 TLB 组号？」\n错因：44(2)「第 ${round} 刷原错因」`)
+    await saveRound(page)
+  }
+
+  const mark = page.locator('#rewrite-question-44 [data-question-part="2"] mark')
+  await mark.click()
+  const notes = page.getByRole('list', { name: '错因记录' })
+  await notes.getByRole('button', { name: '编辑第 1 刷第 44 题错因' }).click()
+  const editor = page.getByRole('form', { name: '编辑错因' })
+  const input = editor.getByRole('textbox', { name: '编辑原文' })
+  await expect(editor.getByRole('combobox')).toHaveValue('2')
+  await input.evaluate((field) => {
+    (field as HTMLTextAreaElement).select()
+    const clipboardData = new DataTransfer()
+    clipboardData.setData('text/plain', '组号位数\n2 的 3 次方\n组号\t3 位')
+    clipboardData.setData('text/html', '<p><strong>组号位数</strong> <span data-latex="2^3">2³</span></p><table><tr><th>字段</th><th>位数</th></tr><tr><td>组号</td><td>3 位</td></tr></table>')
+    field.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }))
+  })
+  const preview = editor.getByRole('region', { name: '错因预览' })
+  await expect(preview.locator('strong')).toHaveText('组号位数')
+  await expect(preview.locator('.katex')).toBeVisible()
+  await expect(preview.getByRole('table')).toBeVisible()
+  await editor.getByRole('button', { name: '保存错因' }).click()
+  await expect(notes.getByRole('table')).toBeVisible()
+  await expect(notes).toContainText('第 2 刷原错因')
+
+  await page.reload()
+  await page.getByRole('button', { name: /^刷题记录/ }).click()
+  const firstRound = page.locator('.history-round').filter({ has: page.locator('summary', { hasText: '第 1 刷' }) })
+  await firstRound.locator('summary').first().click()
+  await expect(firstRound.getByRole('table')).toBeVisible()
+  await firstRound.getByRole('button', { name: '编辑第 1 刷第 44 题错因' }).click()
+  await editor.getByRole('combobox').selectOption('2')
+  await expect(input).toHaveValue(/组号位数/)
+  await input.fill('更新后，只需用组数算出位数。')
+  await editor.getByRole('button', { name: '保存错因' }).click()
+  await expect(firstRound.getByText('更新后，只需用组数算出位数。')).toBeVisible()
+})
+
 test('大题可标记掌握或移出，做题进度显示真实作答并可撤销', async ({ page }) => {
   await page.goto('/#/exam-rewrite?year=2021')
   await page.getByRole('button', { name: '记录第一刷' }).click()
