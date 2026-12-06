@@ -1691,7 +1691,7 @@
       "questionType": "comprehensive",
       "subject": "ds",
       "chapterName": "树与二叉树",
-      "stem": "（本题满分 13 分）\n\n假定二叉搜索树使用二叉链表存储，存储结构如下：\n\n```c\ntypedef struct BSTNode {\n    int data;\n    struct BSTNode *left, *right;\n} BSTNode;\n```\n\n给一棵二叉搜索树 T 和整数 K，查找树中关键字与 K 之差的绝对值最小的所有结点，并输出该绝对值与结点中的关键字。\n\n(1) 给出算法的基本设计思想。（4 分）\n\n(2) 使用 C/C++ 描述算法。（9 分）",
+      "stem": "（本题满分 13 分）\n\n假定二叉搜索树使用二叉链表存储，存储结构如下：\n\n```c\ntypedef struct BSTNode {\n    int data;\n    struct BSTNode *left, *right;\n} BSTNode;\n```\n\n给一棵非空二叉搜索树 T 和整数 K，设计时间和空间上尽可能高效的算法，查找树中关键字与 K 之差的绝对值最小的所有结点，并输出该绝对值与结点中的关键字。\n\n(1) 给出算法的基本设计思想。（4 分）\n\n(2) 使用 C/C++ 描述算法。（9 分）",
       "options": [],
       "answer": "",
       "difficulty": 4,
@@ -1703,7 +1703,7 @@
         "二叉排序树",
         "链表"
       ],
-      "explanation": "答案：\n1、基本思想：二叉搜索树中序遍历得到递增序列，|data−K| 先递减后递增。中序递归遍历并记录当前最小差值 min，每访问一个结点算 diff=|data−K|：diff<min 时更新 min 并重新收集结点；diff=min 时并入；diff>min 说明之后差值只会更大，可停止。与 K 差值最小的结点最多两个（K 两侧各一个），输出最小差值及对应关键字。\n2、时间 O(n)，空间 O(h)（h 为树高，递归栈）。核心代码：\n\n```c\nint min = INT_MAX, flag = 0, ans[2], cnt = 0;\n\nvoid search(BSTNode *root, int K) {\n    if (root == NULL || flag) return;\n    search(root->left, K);              // 中序遍历\n    int diff = abs(K - root->data);\n    if (diff < min) {                   // 出现更小差值，重新收集\n        min = diff; cnt = 1; ans[0] = root->data;\n    } else if (diff == min) {           // 并列最小，追加\n        ans[cnt++] = root->data;\n    } else {                            // 差值开始增大，中序有序可停止\n        flag = 1;\n    }\n    search(root->right, K);\n}\n```\n\n调用结束后 min 为最小绝对值差值，ans[0..cnt-1] 为对应的关键字。",
+      "explanation": "答案：\n1、从根开始寻找 K。当前关键字大于 K 时，当前结点是候选，右子树的值更大，只需继续查左子树。当前值小于 K 时，记录候选后继续查右子树。等于 K 时输出距离 0 和该关键字。每一步维护已找到的最小距离和对应结点。严格二叉搜索树中，一个正距离最多有两个不同关键字，分别在 K 两侧。\n2、递归只走一条根到叶的路径，时间 O(h)，额外递归栈空间 O(h)，h 为树高。沿同一路径用循环实现时，额外空间 O(1)。按题面给出的 BSTNode 类型编写：\n\n```c\n#include <limits.h>\n#include <stdio.h>\n\nstatic void walkNearest(BSTNode *node, int k, long long *best,\n                        BSTNode **first, BSTNode **second)\n{\n    if (node == NULL) return;\n\n    long long delta = (long long)node->data - k;\n    long long distance = delta < 0 ? -delta : delta;\n    if (distance < *best) {\n        *best = distance;\n        *first = node;\n        *second = NULL;\n    } else if (distance == *best) {\n        *second = node;\n    }\n\n    if (delta != 0) {\n        walkNearest(delta > 0 ? node->left : node->right,\n                    k, best, first, second);\n    }\n}\n\nvoid searchX(BSTNode *root, int k)\n{\n    long long best = LLONG_MAX;\n    BSTNode *first = NULL;\n    BSTNode *second = NULL;\n\n    walkNearest(root, k, &best, &first, &second);\n    if (first == NULL) return;\n    printf(\"%lld\\n\", best);\n    printf(\"%d\\n\", first->data);\n    if (second != NULL) printf(\"%d\\n\", second->data);\n}\n```",
       "resourceLinks": [],
       "subQuestions": [
         {
@@ -1835,7 +1835,7 @@
           "score": 4,
           "description": "若变量 *x* 、 *y* 均为 16 位带符号整数，在存储器中依次从低地址向高地址连续存放， *x* 的地址在 R15 中。实现 *y*=16*x*−5 的 4 条指令 11–14 如题 43 表所示，写出 ①～④ 处的内容。\n\n题 43 表：\n\n| 地址 | 内容             |\n| ---- | ---------------- |\n| 11   | ① 0000 0000 0000 |\n| 12   | 0000 ② 0010      |\n| 13   | 0100 0000 ③      |\n| 14   | 1111 ④           |",
           "tags": [
-            "编程实现"
+            "指令编码"
           ]
         }
       ],
@@ -1865,7 +1865,7 @@
         "CPU设计",
         "文件系统"
       ],
-      "explanation": "答案：\n1、多路选择器（MUX）：R 型指令用 IR 中的 rs、rt 字段选择寄存器，M 型指令固定用 R0、R15，需在两类来源之间二选一。\n2、EXTOP 至少 1 位：只需区分零扩展和符号扩展两种模式即可。\n3、取指周期：MARSrc=0（MAR 取 PC）、ALUASrc=0（ALU 的 A 端用 PC）、ALUBSrc=1（B 端用常数 2，完成 PC+2）、RegWr=0（不写寄存器）。\n4、左移指令：ALUBSrc=2（B 端取扩展后的移位位数）、RegWSrc=1（写回 ALU 结果）、RegDst=1（写 R[rt]）、RegWr=1。EXTOP 不能与 M 型指令相同：移位位数是无符号数需零扩展，M 型 offset 是带符号数需符号扩展，两者 EXTOP 取值不同。",
+      "explanation": "答案：\n1、多路选择器（MUX）：R 型指令用 IR 中的 rs、rt 字段选择寄存器，M 型指令固定用 R0、R15，需在两类来源之间二选一。\n2、EXTOP 至少 2 位。要区分 8 位立即数的零扩展、8 位立即数的符号扩展、12 位偏移量的符号扩展三种情况。\n3、取指周期：MARSrc=0（MAR 取 PC）、ALUASrc=0（ALU 的 A 端用 PC）、ALUBSrc=01（B 端用常数 2，完成 PC+2）、RegWr=0（不写寄存器）。\n4、左移指令：ALUBSrc=10（B 端取扩展结果）、RegWSrc=1（写回 ALU 结果）、RegDst=1（写 R[rt]）、RegWr=1。EXTOP 可以与 M 型相同。左移只使用指令中的 4 位移位量，扩展高位不改变这 4 位。",
       "resourceLinks": [
         "/exams/2026/images/2026-q44-01.webp"
       ],
@@ -1970,7 +1970,7 @@
         "目录",
         "磁盘"
       ],
-      "explanation": "答案：\n1、每个盘块存 4096/128=32 个索引节点，节点 1000 位于块内第 ⌊1000/32⌋=31 块（块内余 8），盘块号为 100+31=131。偏移 21460 的逻辑块号为 ⌊21460/4096⌋=5（块内偏移 980），超出 5 个直接地址项（0～4），需经一级间接访问：先读一级间接块再读数据块，最多读 2 个盘块。索引节点总数 = 4096×32=131072，最多可存放 131072 个文件。\n2、删除非空目录 dir1 需先递归删除 file 再删 dir1：删除 file 时，释放其占用的数据块（含间接块）并在磁盘位示图对应位清零，把索引节点 1000 在索引节点位示图中清零，删除 dir1 目录数据块中 file 的目录项；删除 dir1 时，释放其目录数据块并在磁盘位示图清零，把索引节点 201 清零，删除父目录 dir 数据块中 dir1 的目录项。",
+      "explanation": "答案：\n1、每个盘块存 4096/128=32 个索引节点，节点 1000 位于块内第 ⌊1000/32⌋=31 块（块内余 8），盘块号为 100+31=131。偏移 21460 的逻辑块号为 ⌊21460/4096⌋=5（块内偏移 980），超出 5 个直接地址项（0～4），需经一级间接访问：先读一级间接块再读数据块，最多读 2 个盘块。索引节点总数 = 4096×32=131072，最多可存放 131072 个文件。\n2、删除非空目录 dir1 需先递归删除 file 再删 dir1：删除 file 时，释放其 8 个数据块和 1 个一级间接索引块，并在磁盘位示图对应位清零，把索引节点 1000 在索引节点位示图中清零，删除 dir1 目录数据块中 file 的目录项；删除 dir1 时，释放其目录数据块并在磁盘位示图清零，把索引节点 201 清零，删除父目录 dir 数据块中 dir1 的目录项。",
       "resourceLinks": [
         "/exams/2026/images/2026-q46-01.webp"
       ],
