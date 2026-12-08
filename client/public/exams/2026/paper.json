@@ -1853,7 +1853,7 @@
       "questionType": "comprehensive",
       "subject": "co",
       "chapterName": "中央处理器",
-      "stem": "假定 43 题中计算机 C 的部分数据通路如题 44 所示。\n\n![2026 真题第 44 题：计算机 C 的部分数据通路](/exams/2026/images/2026-q44-01.webp)\n\n图中带箭头虚线代表控制信号，IR.rt、IR.rs 分别表示 IR 中的 rt、rs 字段，IR₁₁₋₀ 为 IR 的低 12 位，要求取指令周期完成 PC 增量操作，请回答下列问题\n\n（1）①和②是同一类部件，其名称是什么（1 分）\n\n（2）I 型指令中 imm8 可以是带符号或无符号整数，M 型指令中 offset 是带符号整数，则 EXTOP 至少有几位？为什么？（2 分）\n\n（3）取指周期中 MARSrC、ALUA SrC、ALUB SrC、RegWr 的取值各是什么？（4 分）\n\n（4）左移指令周期中 ALUB SrC、RegWsrc、RegDst、RegWr 的取值各是什么？Extop 是否可以与 M 型指令中的 EXTop 相同？为什么？（7 分）",
+      "stem": "> 第 43 题共用材料\n\n某 16 位计算机按字节编址，通用寄存器 R0～R15 的编号为 0～15，存储器地址为 16 位，采用定长指令字，指令格式有 R 型、I 型、M 型三种，如下表所示\n\n![2026 真题第 43 题：R/I/M 三种指令格式](/exams/2026/images/2026-q43-01.webp)\n\nR 型：`R[rt] ← R[rt] op1 R[rs]` 或 `R[rt] ← R[rt] op1 num`\n\nI 型：`R[rt] ← R[rt] op2 imm8`\n\nM 型：`R[0] ← M[R[15] + offset]` 或 `M[R[15] + offset] ← R[0]`\n\n其中：\n\n- OP1 为 0001、0010 分别表示加、左移指令；\n- OP2 为 0100 表示加立即数指令；\n- OP3 为 1110、1111 分别表示取数、存数指令；\n- R[r] 表示寄存器 r 中的内容；\n- mm 表示移位位数；\n- M[addr] 表示存储器地址 addr 中的内容。\n\n假定 43 题中计算机 C 的部分数据通路如题 44 所示。\n\n![2026 真题第 44 题：计算机 C 的部分数据通路](/exams/2026/images/2026-q44-01.webp)\n\n图中带箭头虚线代表控制信号，IR.rt、IR.rs 分别表示 IR 中的 rt、rs 字段，IR₁₁₋₀ 为 IR 的低 12 位，要求取指令周期完成 PC 增量操作，请回答下列问题\n\n（1）①和②是同一类部件，其名称是什么（1 分）\n\n（2）I 型指令中 imm8 可以是带符号或无符号整数，M 型指令中 offset 是带符号整数，则 EXTOP 至少有几位？为什么？（2 分）\n\n（3）取指周期中 MARSrC、ALUA SrC、ALUB SrC、RegWr 的取值各是什么？（4 分）\n\n（4）左移指令周期中 ALUB SrC、RegWsrc、RegDst、RegWr 的取值各是什么？Extop 是否可以与 M 型指令中的 EXTop 相同？为什么？（7 分）",
       "options": [],
       "answer": "",
       "difficulty": 4,
