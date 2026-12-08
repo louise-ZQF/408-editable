@@ -1674,7 +1674,7 @@
       "questionType": "comprehensive",
       "subject": "ds",
       "chapterName": "树与二叉树",
-      "stem": "已知非空二叉树 T 的结点值均为正整数，采用顺序存储方式保存，数据结构定义如下：\n\n```c\ntypedef struct {                    // MAX_SIZE 为已定义常量\n    Elemtype SqBiTNode[MAX_SIZE];   // 保存二叉树结点值的数组\n    int      ElemNum;               // 实际占用的数组元素个数\n} SqBiTree;\n```\n\nT 中不存在的结点在数组 `SqBiTNode` 中用 -1 表示。例如，对于两棵非空二叉树 T₁ 和 T₂：\n\n![2022 年第 41 题原图](/exams/2022/images/q41-source-1.webp)\n\nT₁ 和 T₂ 对应的顺序存储如下\n\n| 数组 | 内容（依次） | ElemNum |\n|---|---|---|\n| `T₁.SqBiTNode` | `[40, 25, 60, -1, 30, -1, 80, -1, -1, 27]` | 10 |\n| `T₂.SqBiTNode` | `[40, 50, 60, -1, 30, -1, -1, -1, -1, -1, 35]` | 11 |\n\n请设计一个尽可能高效的算法，判定一棵采用这种方式存储的二叉树是否为二叉搜索树，若是则返回 true，否则返回 false。要求：\n\n(1) 给出算法的基本设计思想。\n\n(2) 根据设计思想，采用 C 或 C++ 语言描述算法，关键之处给出注释。",
+      "stem": "已知非空二叉树 T 的结点值均为正整数，采用顺序存储方式保存，数据结构定义如下：\n\n```c\ntypedef struct {                    // MAX_SIZE 为已定义常量\n    int     SqBiTNode[MAX_SIZE];   // 保存二叉树结点值的数组\n    int      ElemNum;               // 实际占用的数组元素个数\n} SqBiTree;\n```\n\nT 中不存在的结点在数组 `SqBiTNode` 中用 -1 表示。例如，对于两棵非空二叉树 T₁ 和 T₂：\n\n![2022 年第 41 题原图](/exams/2022/images/q41-source-1.webp)\n\nT₁ 和 T₂ 对应的顺序存储如下\n\n| 数组 | 内容（依次） | ElemNum |\n|---|---|---|\n| `T₁.SqBiTNode` | `[40, 25, 60, -1, 30, -1, 80, -1, -1, 27]` | 10 |\n| `T₂.SqBiTNode` | `[40, 50, 60, -1, 30, -1, -1, -1, -1, -1, 35]` | 11 |\n\n请设计一个尽可能高效的算法，判定一棵采用这种方式存储的二叉树是否为二叉搜索树，若是则返回 true，否则返回 false。要求：\n\n(1) 给出算法的基本设计思想。\n\n(2) 根据设计思想，采用 C 或 C++ 语言描述算法，关键之处给出注释。",
       "options": [],
       "answer": "",
       "difficulty": 4,
