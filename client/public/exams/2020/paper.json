@@ -1954,7 +1954,7 @@
       "questionType": "comprehensive",
       "subject": "cn",
       "chapterName": "网络层",
-      "stem": "某校园网有两个局域网，通过路由器 R1、R2 和 R3 互联后接入 Internet，S1 和 S2 为以太网交换机，局域网采用静态 IP 地址配置，路由器部分接口以及各主机的 IP 地址如图所示：\n\n![2020 年第 47 题原图](/exams/2020/images/q47-source-1.webp)\n\n请回答下列问题：\n\n(1) 为使 H2 和 H3 能够访问 Web 服务器（使用默认端口号），需要进行什么配置？\n\n(2) 若 H2 主动访问 Web 服务器时，将 HTTP 请求报文封装到 IP 数据报 P 中发送，则 H2 发送 P 的源 IP 地址和目的 IP 地址分别是什么？经过 R3 转发后，P 的源 IP 地址和目的 IP 地址分别是什么？经过 R2 转发后，P 的源 IP 地址和目的 IP 地址分别是什么？",
+      "stem": "某校园网有两个局域网，通过路由器 R1、R2 和 R3 互联后接入 Internet，S1 和 S2 为以太网交换机，局域网采用静态 IP 地址配置，路由器部分接口以及各主机的 IP 地址如图所示：\n\n![2020 年第 47 题原图](/exams/2020/images/q47-source-1.webp)\n\n假设 NAT 转换表结构为：\n\n![NAT 转换表：外网、内网各设 IP 地址和端口号](/exams/2020/images/q47-nat-table.webp)\n\n请回答下列问题：\n\n(1) 为使 H2 和 H3 能够访问 Web 服务器（使用默认端口号），需要进行什么配置？\n\n(2) 若 H2 主动访问 Web 服务器时，将 HTTP 请求报文封装到 IP 数据报 P 中发送，则 H2 发送 P 的源 IP 地址和目的 IP 地址分别是什么？经过 R3 转发后，P 的源 IP 地址和目的 IP 地址分别是什么？经过 R2 转发后，P 的源 IP 地址和目的 IP 地址分别是什么？",
       "options": [],
       "answer": "",
       "difficulty": 4,

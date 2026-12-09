@@ -1791,7 +1791,7 @@
       "questionType": "comprehensive",
       "subject": "co",
       "chapterName": "指令系统",
-      "stem": "某 16 位计算机 C 按字节编址，通用寄存器 R0～R15 的编号为 0～15，存储器地址为 16 位，采用定长指令字，指令格式有 R 型、I 型、M 型三种，如下图所示。\n\n![2026 真题第 43 题：R/I/M 三种指令格式](/exams/2026/images/2026-q43-01.webp)\n\n其中：\n\n- OP1 为 0001、0010 分别表示加、左移指令；\n- OP2 为 0100 表示加立即数指令；\n- OP3 为 1110、1111 分别表示取数、存数指令；\n- R[r] 表示寄存器 r 中的内容；\n- num 表示移位位数；\n- M[addr] 表示存储器地址 addr 中的内容。\n\n请回答下列问题：\n\n(1) 主存单元和通用寄存器的宽度各为多少位？（2 分）\n\n(2) op1 和 op2 的编码是否可以相同？op2 和 op3 的编码是否可以相同？（2 分）\n\n(3) 若 `R[2] = ABCDH`，`R[9] = F001H`，则指令 0000 0010 1001 0001 执行后，R2 和 R9 中的内容分别是多少（用十六进制表示）？（2 分）\n\n(4) 若变量 *x* 、 *y* 均为 16 位带符号整数，在存储器中依次从低地址向高地址连续存放， *x* 的地址在 R15 中。实现 `y = 16 * x - 5;` 的 4 条指令 I1～I4 如题 43 表所示，写出 ①～④ 处的内容。（4 分）\n\n题 43 表：\n\n<table aria-label=\"题 43 表\">\n  <tbody>\n    <tr><th scope=\"row\">I1</th><td>①</td><td>0000</td><td>0000</td><td>0000</td></tr>\n    <tr><th scope=\"row\">I2</th><td>0000</td><td colspan=\"2\">②</td><td>0010</td></tr>\n    <tr><th scope=\"row\">I3</th><td>0100</td><td>0000</td><td colspan=\"2\">③</td></tr>\n    <tr><th scope=\"row\">I4</th><td>1111</td><td colspan=\"3\">④</td></tr>\n  </tbody>\n</table>",
+      "stem": "某 16 位计算机 C 按字节编址，通用寄存器 R0～R15 的编号为 0～15，存储器地址为 16 位，采用定长指令字，指令格式有 R 型、I 型、M 型三种，如下图所示。\n\n![2026 真题第 43 题：R/I/M 三种指令格式](/exams/2026/images/q43-instruction-formats-verified.webp)\n\n其中：\n\n- OP1 为 0001、0010 分别表示加、左移指令；\n- OP2 为 0100 表示加立即数指令；\n- OP3 为 1110、1111 分别表示取数、存数指令；\n- R[r] 表示寄存器 r 中的内容；\n- num 表示移位位数；\n- M[addr] 表示存储器地址 addr 中的内容。\n\n请回答下列问题：\n\n(1) 主存单元和通用寄存器的宽度各为多少位？（2 分）\n\n(2) op1 和 op2 的编码是否可以相同？op2 和 op3 的编码是否可以相同？（2 分）\n\n(3) 若 `R[2] = ABCDH`，`R[9] = F001H`，则指令 0000 0010 1001 0001 执行后，R2 和 R9 中的内容分别是多少（用十六进制表示）？（2 分）\n\n(4) 若变量 *x* 、 *y* 均为 16 位带符号整数，在存储器中依次从低地址向高地址连续存放， *x* 的地址在 R15 中。实现 `y = 16 * x - 5;` 的 4 条指令 I1～I4 如题 43 表所示，写出 ①～④ 处的内容。（4 分）\n\n题 43 表：\n\n<table aria-label=\"题 43 表\">\n  <tbody>\n    <tr><th scope=\"row\">I1</th><td>①</td><td>0000</td><td>0000</td><td>0000</td></tr>\n    <tr><th scope=\"row\">I2</th><td>0000</td><td colspan=\"2\">②</td><td>0010</td></tr>\n    <tr><th scope=\"row\">I3</th><td>0100</td><td>0000</td><td colspan=\"2\">③</td></tr>\n    <tr><th scope=\"row\">I4</th><td>1111</td><td colspan=\"3\">④</td></tr>\n  </tbody>\n</table>",
       "options": [],
       "answer": "",
       "difficulty": 4,
@@ -1805,7 +1805,7 @@
       ],
       "explanation": "答案：\n1、按字节编址，主存单元宽度为 8 位；机器字长 16 位、运算以字为单位，通用寄存器宽度为 16 位。\n2、op1 在低 4 位 [3:0]（仅当 [15:12]=0000 即 R 型时有效），op2 在高 4 位 [15:12]，分属不同字段，编码可以相同；op2 与 op3 都占 [15:12]，编码不能相同，否则无法区分 I 型和 M 型。\n3、指令 0000 0010 1001 0001 为 R 型：前缀 0000、rt=0010、rs=1001、op1=0001（加），执行 R[2]←R[2]+R[9]。ABCDH+F001H=19BCEH，16 位寄存器取低 16 位，R2=9BCEH（进位丢弃），R9=F001H 不变。\n4、实现 y=16x−5 的 4 条指令：取数 R[0]←M[R[15]] 为 1110 0000 0000 0000；左移 4 位 R[0]←R[0]<<4 为 0000 0000 0100 0010；加立即数 −5 为 0100 0000 1111 1011；存数 M[R[15]+2]←R[0] 为 1111 0000 0000 0010。故 ①=1110，②=0000 0100，③=1111 1011，④=0000 0000 0010。",
       "resourceLinks": [
-        "/exams/2026/images/2026-q43-01.webp"
+        "/exams/2026/images/q43-instruction-formats-verified.webp"
       ],
       "subQuestions": [
         {
@@ -1853,7 +1853,7 @@
       "questionType": "comprehensive",
       "subject": "co",
       "chapterName": "中央处理器",
-      "stem": "> 第 43 题共用材料\n\n某 16 位计算机 C 按字节编址，通用寄存器 R0～R15 的编号为 0～15，存储器地址为 16 位，采用定长指令字，指令格式有 R 型、I 型、M 型三种，如下图所示。\n\n![2026 真题第 43 题：R/I/M 三种指令格式](/exams/2026/images/2026-q43-01.webp)\n\n其中：\n\n- OP1 为 0001、0010 分别表示加、左移指令；\n- OP2 为 0100 表示加立即数指令；\n- OP3 为 1110、1111 分别表示取数、存数指令；\n- R[r] 表示寄存器 r 中的内容；\n- num 表示移位位数；\n- M[addr] 表示存储器地址 addr 中的内容。\n\n假定 43 题中计算机 C 的部分数据通路如题 44 所示。\n\n![2026 真题第 44 题：计算机 C 的部分数据通路](/exams/2026/images/2026-q44-01.webp)\n\n图中带箭头虚线代表控制信号，IR.rt、IR.rs 分别表示 IR 中的 rt、rs 字段，IR₁₁₋₀ 为 IR 的低 12 位，要求取指令周期内完成 PC 增量操作。请回答下列问题。\n\n（1）①和②是同一类部件，其名称是什么？（1 分）\n\n（2）I 型指令中 imm8 可以是带符号或无符号整数，M 型指令中 offset 是带符号整数，则 ExtOp 至少有几位？为什么？（2 分）\n\n（3）取指周期中 MARsrc、ALUAsrc、ALUBsrc、RegWr 的取值各是什么？（4 分）\n\n（4）左移指令周期中 ALUBsrc、RegWsrc、RegDst、RegWr 的取值各是什么？ExtOp 是否可以与 M 型指令的 ExtOp 取值相同？为什么？（6 分）",
+      "stem": "> 第 43 题共用材料\n\n某 16 位计算机 C 按字节编址，通用寄存器 R0～R15 的编号为 0～15，存储器地址为 16 位，采用定长指令字，指令格式有 R 型、I 型、M 型三种，如下图所示。\n\n![2026 真题第 43 题：R/I/M 三种指令格式](/exams/2026/images/q43-instruction-formats-verified.webp)\n\n其中：\n\n- OP1 为 0001、0010 分别表示加、左移指令；\n- OP2 为 0100 表示加立即数指令；\n- OP3 为 1110、1111 分别表示取数、存数指令；\n- R[r] 表示寄存器 r 中的内容；\n- num 表示移位位数；\n- M[addr] 表示存储器地址 addr 中的内容。\n\n假定 43 题中计算机 C 的部分数据通路如题 44 所示。\n\n![2026 真题第 44 题：计算机 C 的部分数据通路](/exams/2026/images/q44-datapath-verified.webp)\n\n图中带箭头虚线代表控制信号，IR.rt、IR.rs 分别表示 IR 中的 rt、rs 字段，IR₁₁₋₀ 为 IR 的低 12 位，要求取指令周期内完成 PC 增量操作。请回答下列问题。\n\n（1）①和②是同一类部件，其名称是什么？（1 分）\n\n（2）I 型指令中 imm8 可以是带符号或无符号整数，M 型指令中 offset 是带符号整数，则 ExtOp 至少有几位？为什么？（2 分）\n\n（3）取指周期中 MARsrc、ALUAsrc、ALUBsrc、RegWr 的取值各是什么？（4 分）\n\n（4）左移指令周期中 ALUBsrc、RegWsrc、RegDst、RegWr 的取值各是什么？ExtOp 是否可以与 M 型指令的 ExtOp 取值相同？为什么？（6 分）",
       "options": [],
       "answer": "",
       "difficulty": 4,
@@ -1867,7 +1867,7 @@
       ],
       "explanation": "答案：\n1、多路选择器（MUX）：R 型指令用 IR 中的 rs、rt 字段选择寄存器，M 型指令固定用 R0、R15，需在两类来源之间二选一。\n2、EXTOP 至少 2 位。要区分 8 位立即数的零扩展、8 位立即数的符号扩展、12 位偏移量的符号扩展三种情况。\n3、取指周期：MARSrc=0（MAR 取 PC）、ALUASrc=0（ALU 的 A 端用 PC）、ALUBSrc=01（B 端用常数 2，完成 PC+2）、RegWr=0（不写寄存器）。\n4、左移指令：ALUBSrc=10（B 端取扩展结果）、RegWSrc=1（写回 ALU 结果）、RegDst=1（写 R[rt]）、RegWr=1。EXTOP 可以与 M 型相同。左移只使用指令中的 4 位移位量，扩展高位不改变这 4 位。",
       "resourceLinks": [
-        "/exams/2026/images/2026-q44-01.webp"
+        "/exams/2026/images/q44-datapath-verified.webp"
       ],
       "subQuestions": [
         {
@@ -2002,7 +2002,7 @@
       "questionType": "comprehensive",
       "subject": "cn",
       "chapterName": "传输层",
-      "stem": "（本题满分 9 分）\n\n假设客户端 C 建立一条 TCP 连接，向服务器 Si 上传一个总长度为 2000 B 的计算任务描述文件。已知 C 的拥塞窗口初始阈值为 8 MSS，MSS = 500 B，Si 对收到的每个 TCP 段进行确认，且确认段不封装数据。接收窗口始终为 1000 B，RTT = 5 ms，C 建立连接时选择的初始序号为 1000，Si 选择的初始序号为 2000，SYN、ACK、FIN 为标志位，seq 为序号，ack_seq 为确认序号。在整个文件传输过程中未出现任何重传或报文丢失。\n\n（1）C 与 Si 建立 TCP 连接过程需要几次握手？C 收到的 SYN = 1、ACK = 1 的 TCP 段的确认序号是多少？\n\n（2）当 C 接收 Si 发送的 ACK = 1，seq = 2001，ack_seq = 2001，rwnd = 1000 确认段后，C 的拥塞窗口增加到多少？C 的发送窗口设置为多少？\n\n（3）C 与 Si 释放 TCP 连接过程需要几次挥手？C 收到最后一个 TCP 报文段的序号（seq）、确认序号（ack_seq）、FIN 的值分别是多少？\n\n（4）忽略报文段传输时延，且时间从 C 请求建立 TCP 连接时刻算起，则 C 确定 Si 已成功接收到文件的时间是多少？",
+      "stem": "（本题满分 9 分）\n\n假设客户端 C 建立一条 TCP 连接，向服务器 Si 上传一个总长度为 2000 B 的计算任务描述文件。已知 C 的拥塞窗口初始阈值为 8 MSS，MSS = 500 B，Si 对收到的每个 TCP 段进行确认，且确认段不封装数据。接收窗口始终为 1000 B，RTT = 5 ms，C 建立连接时选择的初始序号为 1000，Si 选择的初始序号为 2000，SYN、ACK、FIN 为标志位，seq 为序号，ack_seq 为确认序号。在整个文件传输过程中未出现任何重传或报文丢失。\n\n![题 47 图：算力调度交易平台、用户与各算力中心](/exams/2026/images/q47-compute-network.webp)\n\n（1）C 与 Si 建立 TCP 连接过程需要几次握手？C 收到的 SYN = 1、ACK = 1 的 TCP 段的确认序号是多少？\n\n（2）当 C 接收 Si 发送的 ACK = 1，seq = 2001，ack_seq = 2001，rwnd = 1000 确认段后，C 的拥塞窗口增加到多少？C 的发送窗口设置为多少？\n\n（3）C 与 Si 释放 TCP 连接过程需要几次挥手？C 收到最后一个 TCP 报文段的序号（seq）、确认序号（ack_seq）、FIN 的值分别是多少？\n\n（4）忽略报文段传输时延，且时间从 C 请求建立 TCP 连接时刻算起，则 C 确定 Si 已成功接收到文件的时间是多少？",
       "options": [],
       "answer": "",
       "difficulty": 4,
